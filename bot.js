@@ -53,7 +53,7 @@ CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log("🚀 Single-bot mode: one Discord bot will be started");
 
 // Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
-const OWNER_ID = "1485940617342353594";
+const OWNER_ID = "1583985367835480278";
 
 const DATA_DIR = path.join(__dirname, "data");
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
@@ -66,7 +66,7 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== PREMIUM HELPERS ====================
 const PREMIUM_INFO = {
-  discord: "https://discord.gg/QgubzPzzy",
+  discord: "https://discord.gg/q3y5zQdSK",
   priceIDR: "Rp 20.000",
   priceUSD: "$2",
   ultraPriceIDR: "Rp 50.000",
