@@ -787,7 +787,10 @@ const createExtras = function createExtras(ctx) {
       return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/panel\` for this script first before whitelisting.`;
     }
 
-    const keys = readKeys();
+    const keys = await refreshKeysFromServer();
+    if (!keys) {
+      return "❌ Could not verify existing access with the server. Please try again shortly.";
+    }
     const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
     const cfgPanelGuild = readConfig()[panelInfo.guildId] || {};
     const cfgHere = readConfig()[interaction.guildId] || {};
