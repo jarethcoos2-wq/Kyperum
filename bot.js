@@ -492,6 +492,19 @@ function findPanelForScript(scriptId) {
   return null;
 }
 
+function findPanelForScriptInGuild(guildId, scriptId) {
+  const sid = String(scriptId);
+  const g = readConfig()[String(guildId)] || {};
+  const panel = g.panels && g.panels[sid];
+  if (panel && panel.channelId) {
+    return { guildId: String(guildId), scriptId: sid, channelId: String(panel.channelId) };
+  }
+  if (String(g.panelScriptId || "") === sid && g.panelChannelId) {
+    return { guildId: String(guildId), scriptId: sid, channelId: String(g.panelChannelId) };
+  }
+  return null;
+}
+
 /** Does this script have a panel set up anywhere? */
 function scriptHasPanel(scriptId) {
   return !!findPanelForScript(scriptId);
@@ -1113,7 +1126,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("cookiegame")
-    .setDescription("Create a Cookie Game to grant direct script access to the winner")
+    .setDescription("Play Cookie Game; winners access the script through its existing panel")
     .addStringOption(o =>
       o.setName("script")
         .setDescription("Script ID or exact script name")
@@ -1228,7 +1241,7 @@ function formatCookieDuration(durationMs) {
   return `${Math.round(durationMs / unit[0])} ${unit[1]}`;
 }
 
-async function startCookieGame(channel, script, ownerId, durationMs) {
+async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) {
   const embed = new EmbedBuilder()
     .setTitle("🍪 Cookie Game")
     .setDescription(`**(10-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`)
@@ -1236,7 +1249,7 @@ async function startCookieGame(channel, script, ownerId, durationMs) {
     .setFooter({ text: `Kyperum • ${script.name}` });
   applyGuildAppearance(embed, channel.guildId);
   const message = await channel.send({ embeds: [embed] });
-  const game = { messageId: message.id, channelId: channel.id, scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
+  const game = { messageId: message.id, channelId: channel.id, panelChannelId: String(panelInfo.channelId), scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
   cookieGames.set(message.id, game);
 
   let remaining = 10;
@@ -1271,18 +1284,31 @@ async function handleCookieGameClick(interaction) {
   game.claiming = true;
 
   try {
-    const result = await axios.post(`${CONFIG.apiBase}/api/cookiegame/grant`, {
-      scriptId: game.scriptId,
-      userId: interaction.user.id,
-      username: interaction.user.username,
-      durationMs: game.durationMs
-    }, { headers: internalHeaders, timeout: 8000 });
+    const keys = readKeys();
+    let awardKey;
+    do { awardKey = generateKey(); }
+    while (keys.some(entry => String(entry.key || "").toLowerCase() === awardKey));
+    const createdAt = new Date().toISOString();
+    const expiry = game.durationMs === null ? null : new Date(Date.now() + game.durationMs).toISOString();
+    keys.push({
+      key: awardKey,
+      hwid: null,
+      userId: String(interaction.user.id),
+      username: String(interaction.user.username || "Unknown"),
+      scriptId: String(game.scriptId),
+      redeemedAt: createdAt,
+      expiry,
+      createdAt,
+      createdBy: String(game.ownerId),
+      source: "cookiegame"
+    });
+    await writeKeys(keys);
     game.winner = interaction.user.id;
     cookieGames.delete(messageId);
 
     const channel = await interaction.client.channels.fetch(game.channelId).catch(() => null);
     if (channel) {
-      const resultEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${interaction.user.username}) a the win of the script (${game.scriptName})**`).setColor(0x2ECC71).setFooter({ text: `Access: ${formatCookieDuration(game.durationMs)}` });
+      const resultEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**${interaction.user.username} ganó ${game.scriptName}**`).setColor(0x2ECC71).setFooter({ text: `Acceso: ${formatCookieDuration(game.durationMs)}` });
       applyGuildAppearance(resultEmbed, interaction.guildId);
       await channel.messages.edit(messageId, {
         embeds: [resultEmbed],
@@ -1290,14 +1316,8 @@ async function handleCookieGameClick(interaction) {
       }).catch(() => {});
     }
 
-    const token = String(result.data.token || "");
-    const panelRows = [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`cookie_get_stats:${token}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`cookie_get_script:${token}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
-    )];
     return interaction.editReply({
-      content: `🏆 Ganaste **${game.scriptName}**.\nAcceso: **${formatCookieDuration(game.durationMs)}**\n\nUsa el panel de funciones; no necesitas una key.`,
-      components: panelRows
+      content: `🏆 Ganaste **${game.scriptName}**.\nAcceso: **${formatCookieDuration(game.durationMs)}**\n\n✅ Tu acceso quedó vinculado únicamente a este script. Abre el panel existente en <#${game.panelChannelId}> y usa sus botones. No se creó un loader aparte.`
     }).catch(() => {});
   } catch (err) {
     game.claiming = false;
@@ -1307,7 +1327,11 @@ async function handleCookieGameClick(interaction) {
 }
 
 async function createCookieGameFromInteraction(interaction, script, durationMs) {
-  const message = await startCookieGame(interaction.channel, script, interaction.user.id, durationMs);
+  const panelInfo = findPanelForScriptInGuild(interaction.guildId, script.id);
+  if (!panelInfo) {
+    return interaction.editReply({ content: `❌ **${script.name}** todavía no tiene un panel en este servidor. Ejecuta `/panel` para este script antes de crear el Cookie Game.` }).catch(() => {});
+  }
+  const message = await startCookieGame(interaction.channel, script, interaction.user.id, durationMs, panelInfo);
   return interaction.editReply({ content: `✅ Cookie Game creado para **${script.name}**. La cuenta regresiva comenzó en el canal.` }).catch(() => {});
 }
 
@@ -1386,13 +1410,17 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = keys.find(k => String(k.userId) === String(interaction.user.id) && k.scriptId === scriptId);
+          const matchingKeys = keys.filter(k =>
+            String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId)
+          );
+          const now = Date.now();
+          const activeKeys = matchingKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
+          const validKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
 
-          if (!validKey) {
+          if (!validKey && matchingKeys.length === 0) {
             return interaction.editReply({ content: "❌ You don't have a key for this script!" }).catch(() => {});
           }
-
-          if (validKey.expiry && new Date(validKey.expiry) < new Date()) {
+          if (!validKey) {
             return interaction.editReply({ content: "❌ Your key has expired!" }).catch(() => {});
           }
 
@@ -1460,11 +1488,14 @@ async function handleInteraction(interaction) {
           if (!buyerRoleId) return interaction.editReply({ content: "❌ Buyer role has not been set for this script!" }).catch(() => {});
 
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id));
+          const now = Date.now();
+          const userKeys = keys.filter(k =>
+            String(k.userId) === String(interaction.user.id) && (!k.expiry || new Date(k.expiry).getTime() >= now)
+          );
           if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have a key!" }).catch(() => {});
 
           if (scriptId) {
-            const validKey = userKeys.find(k => k.scriptId === scriptId);
+            const validKey = userKeys.find(k => String(k.scriptId) === String(scriptId));
             if (!validKey) return interaction.editReply({ content: "❌ You don't have a key for this script!" }).catch(() => {});
           }
 

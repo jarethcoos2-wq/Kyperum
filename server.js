@@ -2702,11 +2702,13 @@ app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
   const cooldownMs = entry.cooldownMs || 24 * 60 * 60 * 1000;
 
   const keys = readKeys();
-  const userKey = keys.find(k => String(k.userId) === String(userId) && k.scriptId === scriptId);
-  if (!userKey) return res.status(404).json({ error: "No key found for this script" });
+  const matchingKeys = keys.filter(k => String(k.userId) === String(userId) && String(k.scriptId) === String(scriptId));
+  const now = Date.now();
+  const activeKeys = matchingKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
+  const userKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
+  if (!userKey) return res.status(404).json({ error: matchingKeys.length ? "Key expired for this script" : "No key found for this script" });
 
   const lastReset = userKey.lastHwidReset ? new Date(userKey.lastHwidReset).getTime() : 0;
-  const now = Date.now();
   const elapsed = now - lastReset;
 
   if (lastReset && elapsed < cooldownMs) {
