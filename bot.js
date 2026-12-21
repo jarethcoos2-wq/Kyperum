@@ -156,6 +156,17 @@ async function findActiveScriptAccess(userId, scriptId) {
   if (latest) access = latest.find(k => isActiveScriptAccess(k, userId, scriptId));
   return access;
 }
+async function findAccessForScriptButton(userId, scriptId) {
+  const exact = await findActiveScriptAccess(userId, scriptId);
+  if (exact) return exact;
+
+  // Panels created before a script was replaced can carry a stale scriptId.
+  // Only fall back when the user has exactly one active script access.
+  const latest = await refreshKeysFromServer();
+  const source = latest || readKeys();
+  const candidates = source.filter(k => isActiveScriptAccess(k, userId));
+  return candidates.length === 1 ? candidates[0] : null;
+}
 async function refreshKeysFromServer() {
   try {
     const latest = await pullStore("keys");
@@ -1466,7 +1477,7 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = await findActiveScriptAccess(interaction.user.id, scriptId);
+          const validKey = await findAccessForScriptButton(interaction.user.id, scriptId);
 
           if (!validKey) {
             return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
