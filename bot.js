@@ -533,6 +533,18 @@ function describeAxiosError(err) {
   return err.message;
 }
 
+function cookieGameFailureMessage(err) {
+  const code = String(err?.code ?? err?.rawError?.code ?? err?.status ?? "");
+  if (code === "50013") {
+    return "❌ Discord rechazó el envío (50013: Missing Permissions). Revisa los permisos del bot Kyperum en este canal; los permisos de quien ejecuta el comando son independientes.";
+  }
+  if (code === "50001") {
+    return "❌ Discord denegó el acceso al canal (50001: Missing Access). Comprueba que Kyperum vea este canal y que no sea un hilo privado al que el bot no pertenece.";
+  }
+  const detail = String(err?.message || err?.name || "Error desconocido").replace(/\s+/g, " ").slice(0, 180);
+  return `❌ No se pudo crear el Cookie Game. Error${code ? ` ${code}` : ""}: ${detail}.`;
+}
+
 async function fetchScriptById(scriptId) {
   try {
     const res = await axios.get(`${CONFIG.apiBase}/api/scripts/internal/${scriptId}`, {
@@ -1359,7 +1371,15 @@ async function createCookieGameFromInteraction(interaction, script, durationMs) 
   if (!panelInfo) {
     return interaction.editReply({ content: `❌ **${script.name}** todavía no tiene un panel en este servidor. Ejecuta `/panel` para este script antes de crear el Cookie Game.` }).catch(() => {});
   }
-  const message = await startCookieGame(interaction.channel, script, interaction.user.id, durationMs, panelInfo);
+  let channel = interaction.channel;
+  if (!channel || typeof channel.send !== "function") {
+    if (!interaction.channelId) throw new Error("No se pudo resolver el canal de la interacción.");
+    channel = await interaction.client.channels.fetch(interaction.channelId);
+  }
+  if (!channel || typeof channel.send !== "function") {
+    throw new Error("El canal de la interacción no admite mensajes.");
+  }
+  const message = await startCookieGame(channel, script, interaction.user.id, durationMs, panelInfo);
   return interaction.editReply({ content: `✅ Cookie Game creado para **${script.name}**. La cuenta regresiva comenzó en el canal.` }).catch(() => {});
 }
 
@@ -1953,7 +1973,7 @@ async function handleInteraction(interaction) {
           return await createCookieGameFromInteraction(interaction, script, durationValue || null);
         } catch (err) {
           console.error(`❌ cookiegame_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
+          return interaction.editReply({ content: cookieGameFailureMessage(err) }).catch(() => {});
         }
       }
 
@@ -2469,7 +2489,7 @@ async function handleInteraction(interaction) {
           return interaction.editReply(buildCookieGameScriptPicker(myScripts, 0, durationMs)).catch(() => {});
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
+          return interaction.editReply({ content: cookieGameFailureMessage(err) }).catch(() => {});
         }
       }
 
