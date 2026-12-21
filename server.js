@@ -4119,34 +4119,38 @@ app.get("/appearance", requireAuth, (req, res) => {
   const body = `
 <main class="wrap" style="padding-bottom:40px">
   <div class="page-head" style="padding-bottom:12px">
-    <h1>Server bot appearance</h1>
-    <p>Set a visual identity for Kyperum's embeds in each server. This does not change the bot's global Discord profile.</p>
+    <h1>Identidad del bot por servidor</h1>
+    <p>Selecciona un servidor donde Kyperum esté conectado. El nombre, el icono y la descripción configurados aquí se aplican solo a los embeds de ese servidor; no cambian el perfil global del bot.</p>
   </div>
-  <div id="appearanceStatus" class="alert gold" role="status" aria-live="polite">Loading servers where you have management access and Kyperum is installed…</div>
+  <div id="appearanceStatus" class="alert gold" role="status" aria-live="polite">Cargando servidores donde tienes permisos y Kyperum está instalado…</div>
   <div class="appearance-grid" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:20px;align-items:start">
     <section>
       <div class="form" style="grid-template-columns:1fr;padding:24px">
-        <label for="appearanceGuild"><b>Discord server</b></label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <label for="appearanceGuild"><b>Servidor conectado</b></label>
+          <button class="btn btn-ghost btn-sm" id="appearanceRefresh" type="button">Actualizar servidores</button>
+        </div>
+        <p style="margin:-8px 0 0;color:var(--mute);font-size:12px">Solo aparecen servidores donde Kyperum está instalado y tienes permisos para administrarlo.</p>
         <select id="appearanceGuild" style="width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:14px 15px;font-size:14px">
-          <option value="">Choose a server</option>
+          <option value="">Selecciona un servidor…</option>
         </select>
-        <label for="appearanceName"><b>Display name</b> <span class="badge free">Free + Premium</span></label>
+        <label for="appearanceName"><b>Nombre para los embeds</b> <span class="badge free">Gratis + Premium</span></label>
         <input id="appearanceName" maxlength="80" placeholder="Kyperum" disabled>
-        <label for="appearanceAvatar"><b>Profile image URL</b> <span class="badge free">Free + Premium</span></label>
+        <label for="appearanceAvatar"><b>URL de imagen de perfil</b> <span class="badge free">Gratis + Premium</span></label>
         <input id="appearanceAvatar" type="url" maxlength="1000" placeholder="https://…" disabled>
-        <p style="margin:0;color:var(--mute);font-size:12px">Use a public HTTPS image URL. This is shown as the embed author icon, not as a change to the bot account.</p>
-        <label for="appearanceDescription"><b>Server description</b> <span class="badge prem">Premium Plus</span></label>
-        <textarea id="appearanceDescription" maxlength="500" placeholder="A short description shown in the server's bot embeds…" style="min-height:110px;resize:vertical" disabled></textarea>
-        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">${ultra ? "Available with Premium Plus." : "Premium Plus is required to change this description."}</p>
+        <p style="margin:0;color:var(--mute);font-size:12px">Usa una imagen pública con HTTPS. Aparecerá como icono del autor en los embeds; no cambia el perfil global del bot.</p>
+        <label for="appearanceDescription"><b>Descripción del servidor</b> <span class="badge prem">Premium Plus</span></label>
+        <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve para los embeds del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
+        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">${ultra ? "Disponible con Premium Plus." : "Se requiere Premium Plus para cambiar esta descripción."}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button class="btn btn-gold" id="appearanceSave" disabled>Save appearance</button>
-          <a class="btn btn-ghost" href="/redeem">View plans</a>
+          <button class="btn btn-gold" id="appearanceSave" disabled>Guardar identidad visual</button>
+          <a class="btn btn-ghost" href="/redeem">Ver planes</a>
         </div>
       </div>
     </section>
     <aside class="box" style="padding:24px">
-      <h3>Embed preview</h3>
-      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Preview of the visual treatment used in Kyperum embeds in the selected server.</p>
+      <h3>Vista previa del embed</h3>
+      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Así se verán los embeds de Kyperum en el servidor seleccionado.</p>
       <div style="border-left:4px solid #39e879;background:#17151a;border-radius:8px;padding:16px;min-height:130px">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
           <div id="appearanceAvatarFallback" style="width:34px;height:34px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-weight:800;color:#101010">K</div>
@@ -4154,9 +4158,9 @@ app.get("/appearance", requireAuth, (req, res) => {
           <b id="appearanceNamePreview">Kyperum</b>
         </div>
         <div id="appearanceDescriptionPreview" style="display:none;color:#c7c2cc;font-size:13px;line-height:1.5"></div>
-        <div style="margin-top:18px;color:#89838e;font-size:11px">Kyperum · server-scoped appearance</div>
+        <div style="margin-top:18px;color:#89838e;font-size:11px">Kyperum · identidad visual de este servidor</div>
       </div>
-      <div class="alert gold" style="margin:18px 0 0;font-size:12px">Only servers you can manage and where Kyperum is installed appear here.</div>
+      <div class="alert gold" style="margin:18px 0 0;font-size:12px">Solo aparecen servidores que puedes administrar y donde Kyperum está instalado.</div>
     </aside>
   </div>
 </main>
@@ -4164,6 +4168,7 @@ app.get("/appearance", requireAuth, (req, res) => {
   const script = `
 var appearanceGuild=$('appearanceGuild');
 var appearanceUltra=${ultra ? "true" : "false"};
+var appearanceSelectionKey='kyperum-appearance-guild-'+${JSON.stringify(String(req.session.user.id))};
 var appearanceStatus=$('appearanceStatus');
 function appearanceMessage(text,type){appearanceStatus.textContent=text;appearanceStatus.className='alert '+(type==='err'?'':'gold');}
 function updateAppearancePreview(){
@@ -4180,11 +4185,14 @@ async function loadAppearanceGuilds(){
   try{
     var r=await fetch('/api/appearance/guilds'),d=await r.json();
     if(!r.ok){appearanceMessage(d.error||'Could not load servers.', 'err');if(d.reauth){var link=document.createElement('a');link.href='/auth/discord?reauth=1';link.textContent=' Reconnect Discord';appearanceStatus.appendChild(link);}return;}
-    appearanceGuild.innerHTML='<option value="">Choose a server</option>';
-    d.forEach(function(g){var o=document.createElement('option');o.value=g.id;o.textContent=g.name;appearanceGuild.appendChild(o);});
-    if(!d.length)appearanceMessage('No manageable servers found where Kyperum is installed.','err');
-    else appearanceMessage('Choose a server to edit its visual appearance.','ok');
-  }catch(e){appearanceMessage('Could not connect to the server. Please try again.','err');}
+    var remembered='';try{remembered=sessionStorage.getItem(appearanceSelectionKey)||'';}catch(e){}
+    appearanceGuild.innerHTML='<option value="">Selecciona un servidor…</option>';
+    d.sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(g){var o=document.createElement('option');o.value=g.id;o.textContent=g.name;appearanceGuild.appendChild(o);});
+    if(remembered&&d.some(function(g){return String(g.id)===remembered;})){appearanceGuild.value=remembered;await loadAppearanceSettings();}
+    else if(remembered){try{sessionStorage.removeItem(appearanceSelectionKey);}catch(e){}}
+    if(!d.length)appearanceMessage('No se encontraron servidores administrables donde Kyperum esté instalado.','err');
+    else if(!appearanceGuild.value)appearanceMessage('Selecciona un servidor conectado para editar su apariencia.','ok');
+  }catch(e){appearanceMessage('No se pudo conectar con el servidor. Inténtalo de nuevo.','err');}
 }
 async function loadAppearanceSettings(){
   var id=appearanceGuild.value,enabled=!!id;
@@ -4195,28 +4203,29 @@ async function loadAppearanceSettings(){
   if(!id){updateAppearancePreview();return;}
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(id)),d=await r.json();
-    if(!r.ok){appearanceMessage(d.error||'Could not load this server.','err');return;}
+    if(!r.ok){appearanceMessage(d.error||'No se pudo cargar este servidor.','err');return;}
     $('appearanceName').value=d.settings.name||'Kyperum';
     $('appearanceAvatar').value=d.settings.avatarUrl||'';
     if(appearanceUltra)$('appearanceDescription').value=d.settings.description||'';
     updateAppearancePreview();
-    appearanceMessage('Editing appearance for '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
-  }catch(e){appearanceMessage('Could not load this server.','err');}
+    appearanceMessage('Editando la identidad visual de '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
+  }catch(e){appearanceMessage('No se pudo cargar la configuración de este servidor.','err');}
 }
-appearanceGuild.addEventListener('change',loadAppearanceSettings);
+appearanceGuild.addEventListener('change',function(){try{if(appearanceGuild.value)sessionStorage.setItem(appearanceSelectionKey,appearanceGuild.value);else sessionStorage.removeItem(appearanceSelectionKey);}catch(e){}loadAppearanceSettings();});
+$('appearanceRefresh').addEventListener('click',loadAppearanceGuilds);
 ['appearanceName','appearanceAvatar','appearanceDescription'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
 $('appearanceSave').addEventListener('click',async function(){
   if(!appearanceGuild.value)return;
   var payload={name:$('appearanceName').value.trim(),avatarUrl:$('appearanceAvatar').value.trim()};
   if(appearanceUltra)payload.description=$('appearanceDescription').value.trim();
-  $('appearanceSave').disabled=true;$('appearanceSave').textContent='Saving…';
+  $('appearanceSave').disabled=true;$('appearanceSave').textContent='Guardando…';
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(appearanceGuild.value),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();
-    if(!r.ok){appearanceMessage(d.error||'Could not save appearance.','err');return;}
-    appearanceMessage('Appearance saved. Kyperum will use it in this server’s embeds.','ok');
-    toast('Server appearance saved','ok');
-  }catch(e){appearanceMessage('Could not save appearance.','err');}
-  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Save appearance';}
+    if(!r.ok){appearanceMessage(d.error||'No se pudo guardar la identidad visual.','err');return;}
+    appearanceMessage('Identidad visual guardada. Kyperum la usará solo en los embeds de este servidor.','ok');
+    toast('Identidad visual guardada','ok');
+  }catch(e){appearanceMessage('No se pudo guardar la identidad visual.','err');}
+  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Guardar identidad visual';}
 });
 loadAppearanceGuilds();`;
   res.send(page({ req, title: "Kyperum — Server Appearance", active: "appearance", body, script }));
