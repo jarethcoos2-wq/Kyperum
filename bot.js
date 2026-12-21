@@ -514,6 +514,51 @@ function clearCache(ownerId) {
   else scriptCache.clear();
 }
 
+async function createScriptLogsChannel(interaction, script) {
+  if (!interaction.guild || !script || String(script.ownerId) !== String(interaction.user.id)) {
+    return interaction.editReply({ content: "❌ You can only create logs for your own scripts in a server." }).catch(() => {});
+  }
+  const botMember = interaction.guild.members.me || await interaction.guild.members.fetchMe();
+  if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels) || !botMember.permissions.has(PermissionFlagsBits.ManageWebhooks)) {
+    return interaction.editReply({ content: "❌ Kyperum needs **Manage Channels** and **Manage Webhooks** permissions to set up private logs." }).catch(() => {});
+  }
+
+  const topic = `kyperum-logs:${interaction.guildId}:${interaction.user.id}:${script.id}`;
+  let channel = interaction.guild.channels.cache.find(c =>
+    c.type === ChannelType.GuildText && c.name === "kyperum-registro" && c.topic === topic
+  );
+  if (!channel) {
+    channel = await interaction.guild.channels.create({
+      name: "kyperum-registro",
+      type: ChannelType.GuildText,
+      topic,
+      permissionOverwrites: [
+        { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] },
+        { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageWebhooks] }
+      ],
+      reason: `Private execution logs for ${script.name} requested by ${interaction.user.tag}`
+    });
+  }
+
+  const hooks = await channel.fetchWebhooks();
+  let hook = hooks.find(h => h.name === "Kyperum Logs");
+  if (!hook) hook = await channel.createWebhook({ name: "Kyperum Logs", reason: `Execution logs for ${script.name}` });
+  await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
+    { scriptId: String(script.id), url: hook.url },
+    { headers: internalHeaders, timeout: 8000 }
+  );
+
+  const cfg = readConfig();
+  if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+  if (!cfg[interaction.guildId].logChannels) cfg[interaction.guildId].logChannels = {};
+  cfg[interaction.guildId].logChannels[String(script.id)] = String(channel.id);
+  writeConfig(cfg);
+  return interaction.editReply({
+    content: `✅ Private logs are ready in <#${channel.id}> for **${script.name}**. Every script execution will be posted there.`
+  }).catch(() => {});
+}
+
 // ==================== PANEL LIMIT HELPER ====================
 async function checkPanelLimit(ownerId, guildId = null, scriptId = null) {
   try {
@@ -555,7 +600,6 @@ async function checkPanelLimit(ownerId, guildId = null, scriptId = null) {
 const panelTempData = new Map();
 const buyerRoleTempData = new Map();
 const freeModeTempData = new Map();
-const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 
@@ -1070,13 +1114,8 @@ const commands = [
     .addStringOption(o => o.setName("duration").setDescription("Winner's access: 1m, 1h, 1d, 1mo, 1y (optional)").setRequired(false)),
 
   new SlashCommandBuilder()
-    .setName("setwebhook")
-    .setDescription("Set a webhook URL to receive notifications when a script is executed")
-    .addStringOption(o =>
-      o.setName("url")
-        .setDescription("Discord Webhook URL")
-        .setRequired(true)
-    ),
+    .setName("logs")
+    .setDescription("Create a private Discord channel for script execution logs"),
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
@@ -1738,29 +1777,19 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setwebhook_select") {
+      if (interaction.customId.startsWith("logs_pick:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
+          const [, requesterId] = interaction.customId.split(":");
+          if (String(requesterId) !== String(interaction.user.id)) return interaction.editReply({ content: "❌ This script selection belongs to another user." }).catch(() => {});
           const scriptId = interaction.values[0];
-          const tempData = webhookTempData.get(interaction.user.id);
-          if (!tempData) return interaction.editReply({ content: "❌ Session expired. Run /setwebhook again." }).catch(() => {});
-          webhookTempData.delete(interaction.user.id);
-
           const myScripts = await getScriptsByOwner(interaction.user.id);
           const selectedScript = myScripts.find(s => s.id === scriptId);
           if (!selectedScript) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
-
-          await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
-            { scriptId, url: tempData.url },
-            { headers: internalHeaders, timeout: 8000 }
-          );
-
-          return interaction.editReply({
-            content: `✅ Webhook set for script **${selectedScript.name}**!\nYou will receive a notification every time the script is executed.`
-          }).catch(() => {});
+          return await createScriptLogsChannel(interaction, selectedScript);
         } catch (err) {
-          console.error(`❌ setwebhook_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+          console.error(`❌ logs selection failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create the private logs channel. Check that Kyperum has Manage Channels and Manage Webhooks permissions." }).catch(() => {});
         }
       }
 
@@ -2264,7 +2293,7 @@ async function handleInteraction(interaction) {
             .setColor(0x22C55E)
             .setTitle("🍪 Cookie Game")
             .setDescription(countdown === null
-              ? `Click on the cookie to win **${info.name}**!`
+              ? `Click on the cookie to win **${info.name}**!\nWinner gets access: **${durationLabel}**`
               : `**Script:** ${info.name}\n**Winner gets access:** ${durationLabel}\n\n## ${countdown === 0 ? "GO!" : countdown}`)
             .setFooter({text:countdown === null ? "First click wins • 🍪" : "Get ready…"})
             .setTimestamp();
@@ -2273,60 +2302,31 @@ async function handleInteraction(interaction) {
         const gameMsg = await interaction.channel.send({embeds:[gameEmbed(10)]});
         await interaction.editReply({content:"✅ Cookie game started."});
         for (let n=9;n>=0;n--) { await new Promise(r=>setTimeout(r,1000)); await gameMsg.edit({embeds:[gameEmbed(n)]}).catch(()=>{}); }
-        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookie_claim:${sid}:${interaction.user.id}:${ms || 0}`).setLabel(`Click on the cookie to win — ${info.name}`.slice(0,80)).setEmoji("🍪").setStyle(ButtonStyle.Success));
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookie_claim:${sid}:${interaction.user.id}:${ms || 0}`).setEmoji("🍪").setStyle(ButtonStyle.Success));
         await gameMsg.edit({embeds:[gameEmbed()],components:[row]}).catch(()=>{});
         return;
       }
 
-      if (commandName === "setwebhook") {
+      if (commandName === "logs") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const url = interaction.options.getString("url");
-
-          if (!url.startsWith("https://discord.com/api/webhooks/") && !url.startsWith("https://discordapp.com/api/webhooks/")) {
-            return interaction.editReply({
-              content: "❌ Invalid URL! Must be a Discord webhook URL.\nExample: `https://discord.com/api/webhooks/123456/token...`"
-            }).catch(() => {});
-          }
-
-          let noticeWarning = "";
-          try {
-            let ch = interaction.guild.channels.cache.find(c => c.name === "kyperum-regesitro" && c.type === ChannelType.GuildText);
-            if (!ch) {
-              if (!interaction.guild.members.me.permissions.has(PermissionFlagsBits.ManageChannels)) throw new Error("missing permission");
-              ch = await interaction.guild.channels.create({ name: "kyperum-regesitro", type: ChannelType.GuildText });
-            }
-            const cfg = readConfig(); cfg[interaction.guildId] = cfg[interaction.guildId] || {}; cfg[interaction.guildId].kyperumRegistroChannelId = ch.id; writeConfig(cfg);
-          } catch (e) { noticeWarning = "\n⚠️ The webhook was configured, but #kyperum-regesitro could not be created (check Manage Channels permission)."; }
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-
           if (myScripts.length === 1) {
-            await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
-              { scriptId: myScripts[0].id, url },
-              { headers: internalHeaders, timeout: 8000 }
-            );
-            return interaction.editReply({
-              content: `✅ Webhook set for script **${myScripts[0].name}**!\nYou will receive a notification every time the script is executed.${noticeWarning}`
-            }).catch(() => {});
+            return await createScriptLogsChannel(interaction, myScripts[0]);
           }
-
-          webhookTempData.set(interaction.user.id, { url });
-          setTimeout(() => webhookTempData.delete(interaction.user.id), 5 * 60 * 1000);
-
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setwebhook_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
-
+            .setCustomId(`logs_pick:${interaction.user.id}`).setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
           return interaction.editReply({
-            content: "Select the script to attach this webhook to:",
+            content: "Select which of your scripts should send execution logs to a new private channel:",
             components: [new ActionRowBuilder().addComponents(select)]
           }).catch(() => {});
         } catch (err) {
-          console.error(`❌ setwebhook failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+          console.error(`❌ /logs failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create the private logs channel." }).catch(() => {});
         }
       }
 

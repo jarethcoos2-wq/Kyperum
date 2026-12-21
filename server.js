@@ -1500,22 +1500,22 @@ const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap');
 
 :root{
-  --bg:#070608;
-  --bg2:#0b0a0d;
-  --panel:#111016;
-  --panel2:#17151d;
+  --bg:#07110d;
+  --bg2:#0b1711;
+  --panel:#101c15;
+  --panel2:#17251b;
   --line:rgba(255,255,255,.08);
   --line2:rgba(255,255,255,.14);
-  --brand:#22c55e;
-  --brand2:#16a34a;
-  --grad-brand:linear-gradient(135deg,#86efac 0%,#22c55e 55%,#16a34a 100%);
-  --brand2:#16a34a;
+  --brand:#b7ed58;
+  --brand2:#78bf35;
+  --grad-brand:linear-gradient(135deg,#e2ff9b 0%,#b7ed58 52%,#78bf35 100%);
+  --brand2:#78bf35;
   --violet:#8b5cf6;
   --violet2:#a855f7;
   --cyan:#22d3ee;
-  --ink:#f8f6f2;
-  --mute:#9b94a8;
-  --mute2:#6b6478;
+  --ink:#f2f8ed;
+  --mute:#a4b09f;
+  --mute2:#72816f;
   --ok:#34e07a;
   --bad:#ff5566;
   --mono:'JetBrains Mono','Courier New',monospace;
@@ -1524,9 +1524,9 @@ const CSS = `
   --shadow-sm:0 2px 10px rgba(0,0,0,.25);
   --shadow-md:0 16px 48px rgba(0,0,0,.45);
   --shadow-glow:0 0 60px rgba(34,197,94,.12);
-  --grad-brand:linear-gradient(135deg,#86efac 0%,#22c55e 55%,#16a34a 100%);
+  --grad-brand:linear-gradient(135deg,#e2ff9b 0%,#b7ed58 52%,#78bf35 100%);
   --grad-violet:linear-gradient(135deg,#a78bfa 0%,#8b5cf6 55%,#7c3aed 100%);
-  --grad-mesh:radial-gradient(1200px 700px at 85% -10%,rgba(34,197,94,.14),transparent 55%),radial-gradient(900px 600px at -5% 20%,rgba(139,92,246,.12),transparent 55%),radial-gradient(700px 500px at 50% 110%,rgba(34,211,238,.06),transparent 60%);
+  --grad-mesh:radial-gradient(1000px 650px at 88% -8%,rgba(183,237,88,.13),transparent 58%),radial-gradient(850px 620px at -10% 28%,rgba(49,111,73,.17),transparent 60%),radial-gradient(760px 520px at 50% 110%,rgba(34,211,147,.055),transparent 62%);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -1832,7 +1832,7 @@ function planCards(currentUser) {
       <li><b>${PANEL_LIMIT.free} panels</b> (<code>/setuppanel</code>)</li>
       <li><b>${OBF_LIMIT.free} OBF scripts</b> (standalone tool)</li>
       <li>Lifetime whitelist · key system · HWID lock</li>
-      <li><code>/genkey</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/setwebhook</code></li>
+      <li><code>/genkey</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/logs</code></li>
       <li>Self HWID reset (1 day cooldown)</li>
       <li class="no">Premium-only Discord commands</li>
     </ul>
@@ -3242,9 +3242,9 @@ app.get("/", (req, res) => {
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(34,197,94,.3);color:var(--brand)">⚡ Trusted by Roblox script sellers</div>
-      <h1>Ship your Lua scripts behind a <em>key and a lock</em>.</h1>
-      <p class="lead">Kyperum keeps your source on the server, hands it only to buyers with a valid key, and binds every key to one device. You manage it all from Discord.</p>
+      <div class="badge free" style="margin-bottom:18px;border-color:rgba(183,237,88,.32);color:var(--brand)">KYPERUM / LUA SECURITY LAYER</div>
+      <h1>Your Lua. Your keys. <em>Your rules.</em></h1>
+      <p class="lead">Kyperum keeps source files server-side, checks every key against its device, and lets you manage buyers, panels, and private execution logs from Discord.</p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
         <a class="btn btn-ghost" href="/pricing">See pricing</a>
@@ -3266,7 +3266,7 @@ app.get("/", (req, res) => {
         <span class="ln"><span class="c">-- server side</span></span>
         <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
         <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
-        <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
+        <span class="ln"><span class="ok">✓</span> source delivered, private log recorded</span>
       </div>
     </div>
   </section>
@@ -3281,7 +3281,7 @@ app.get("/", (req, res) => {
         <div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div>
         <div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div>
         <div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div>
-        <div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div>
+        <div><h3>Private execution logs</h3><p>Run <span class="mono">/logs</span> to create a private <span class="mono">#kyperum-registro</span> channel for script runs, keys, users, and devices.</p></div>
         <div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div>
         <div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket.</p></div>
       </div>
@@ -3431,12 +3431,12 @@ app.get("/obf", requireAuth, (req, res) => {
     <input id="obfName" placeholder="Output filename (optional) e.g. myhub_obf" value="script_obf">
     <label class="l" for="obfMode" style="margin-top:12px">Obfuscation mode</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="kingmor" selected>Kyperum Obf (default)</option>
+      <option value="kingmor" selected>Kyperum Shield (default)</option>
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
       <option value="strong">Strong (Kyperum + heavier look)</option>
     </select>
-    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
+    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Kyperum's layered VM and encryption profile</p>
     <div class="file-row">
       <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .txt file</label>
       <input id="obfFile" type="file" accept=".lua,.txt,text/plain">
@@ -3462,10 +3462,10 @@ function readObfFile(input){
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
 
 var MODE_DESC={
-  kingmor:'Default — custom VM + multi-layer encrypt (strongest menu option)',
+  kingmor:'Kyperum layered VM and encryption profile',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
-  strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)'
+  strong:'Kyperum Shield with extra decoy padding (larger file, harder static skim)'
 };
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
