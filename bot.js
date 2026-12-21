@@ -973,7 +973,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("blacklistrole")
-    .setDescription("[ULTRA PREMIUM] Blacklist a role from using scripts")
+    .setDescription("Blacklist a role from using scripts")
     .addRoleOption(o => o.setName("role").setDescription("Role to blacklist").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
 
@@ -2511,11 +2511,6 @@ async function handleInteraction(interaction) {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
-        const isUltra = await checkUltra(interaction.user.id);
-        if (!isUltra) {
-          return interaction.reply(premiumRequiredReply("blacklistrole")).catch(() => {});
-        }
-
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const role = interaction.options.getRole("role");
@@ -2572,18 +2567,6 @@ async function handleInteraction(interaction) {
 
           if (!targetUser && !targetRole) {
             return interaction.editReply({ content: "❌ Select a user or role to unblacklist!" }).catch(() => {});
-          }
-
-          if (targetRole) {
-            const isUltra = await checkUltra(interaction.user.id);
-            if (!isUltra) {
-              return interaction.editReply({
-                content: "❌ Unblacklisting **roles** is an Ultra Premium feature.\nYou can still unblacklist users on the Free plan.",
-                components: [new ActionRowBuilder().addComponents(
-                  new ButtonBuilder().setLabel("⚡ Buy Ultra Premium").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
-                )]
-              }).catch(() => {});
-            }
           }
 
           const bl = readBlacklist();
