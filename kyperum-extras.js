@@ -11,7 +11,7 @@ const axios = require("axios");
 module.exports = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
-    readKeys, writeKeys, readConfig,
+    readKeys, writeKeys, readConfig, findActiveScriptAccess,
     hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
     generateKey, parseDuration, formatDuration, describeAxiosError
   } = ctx;
@@ -67,15 +67,11 @@ module.exports = function createExtras(ctx) {
     const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
     const cfg = readConfig()[interaction.guildId] || {};
     const buyerRoleId = cfg.buyerRoles?.[scriptId] || cfg.buyerRole || null;
-    const hasActive = (uid) => keys.find(k =>
-      String(k.userId) === String(uid) &&
-      k.scriptId === scriptId &&
-      !(k.expiry && new Date(k.expiry) < new Date())
-    );
+    const hasActive = (uid) => findActiveScriptAccess(uid, scriptId);
     const durationText = days === 0 ? "lifetime" : `${days} day(s)`;
 
     if (targetType === "user") {
-      if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
+      if (await hasActive(targetId)) return `❌ <@${targetId}> already has active access to **${scriptInfo.name}**.`;
 
       let username = null;
       try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
@@ -86,7 +82,7 @@ module.exports = function createExtras(ctx) {
         redeemedAt: new Date().toISOString(), expiry,
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
-      writeKeys(keys);
+      await writeKeys(keys);
 
       if (buyerRoleId) {
         try {
@@ -105,7 +101,7 @@ module.exports = function createExtras(ctx) {
     let added = 0, skipped = 0;
 
     for (const [, member] of members) {
-      if (hasActive(member.id)) { skipped++; continue; }
+      if (await hasActive(member.id)) { skipped++; continue; }
       keys.push({
         key: generateKey(), hwid: null,
         userId: String(member.id), username: member.user.username, scriptId,
@@ -117,7 +113,7 @@ module.exports = function createExtras(ctx) {
         try { await member.roles.add(buyerRoleId); } catch {}
       }
     }
-    writeKeys(keys);
+    await writeKeys(keys);
     const note = skipped > 0 ? `, ${skipped} already had access` : "";
     return `✅ <@&${targetId}> has been whitelisted for **${scriptInfo.name}** (${durationText}).\n${added} member(s) added${note}.`;
   }

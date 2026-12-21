@@ -152,17 +152,22 @@ async function findActiveScriptAccess(userId, scriptId) {
   // Another bot process may have written the key after this process' last refresh.
   // Refresh only on a miss so normal button handling remains fast and the local
   // cache is never replaced by an empty response.
+  const latest = await refreshKeysFromServer();
+  if (latest) access = latest.find(k => isActiveScriptAccess(k, userId, scriptId));
+  return access;
+}
+async function refreshKeysFromServer() {
   try {
     const latest = await pullStore("keys");
     if (Array.isArray(latest)) {
       const normalized = normalizeKeyRecords(latest);
       storeCache.keys = normalized;
-      access = normalized.find(k => isActiveScriptAccess(k, userId, scriptId));
+      return normalized;
     }
   } catch (err) {
-    console.warn(`⚠️ Could not refresh keys while checking access: ${err.message}`);
+    console.warn(`⚠️ Could not refresh keys from server: ${err.message}`);
   }
-  return access;
+  return null;
 }
 function writeKeys(data) {
   const keys = normalizeKeyRecords(data);
@@ -757,7 +762,7 @@ const createExtras = function createExtras(ctx) {
         redeemedAt: new Date().toISOString(), expiry,
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
-      writeKeys(keys);
+      await writeKeys(keys);
 
       if (buyerRoleId) {
         try {
@@ -802,7 +807,7 @@ const createExtras = function createExtras(ctx) {
         try { await member.roles.add(buyerRoleId); } catch {}
       }
     }
-    writeKeys(keys);
+    await writeKeys(keys);
 
     const note = skipped > 0 ? ` (${added} added, ${skipped} already had access)` : (added ? ` (${added} added)` : "");
     return formatWhitelistMessage(`<@&${targetId}>`) + note;
@@ -940,7 +945,7 @@ const createExtras = function createExtras(ctx) {
 
 const extras = createExtras({
   CONFIG, OWNER_ID, internalHeaders,
-  readKeys, writeKeys, readConfig,
+  readKeys, writeKeys, readConfig, findActiveScriptAccess,
   hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
@@ -1389,7 +1394,7 @@ async function handleInteraction(interaction) {
       const keys = readKeys();
       if (interaction.message?.components?.length === 0) return interaction.followUp({content:"⌛ This game has expired.",ephemeral:true}).catch(()=>{});
       keys.push({key:generateKey(),hwid:null,userId:String(interaction.user.id),username:interaction.user.username,scriptId:String(sid),redeemedAt:new Date().toISOString(),expiry,createdAt:new Date().toISOString(),createdBy:String(ownerId),directAccess:true});
-      writeKeys(keys);
+      await writeKeys(keys);
       const winnerName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
       const winnerEmbed = interaction.message.embeds?.[0]
         ? EmbedBuilder.from(interaction.message.embeds[0])
@@ -1565,8 +1570,18 @@ async function handleInteraction(interaction) {
       await interaction.deferReply({ ephemeral: true }).catch(() => {});
       try {
         const keyInput = interaction.fields.getTextInputValue("input_key").toLowerCase().trim();
-        const keys = readKeys();
-        const keyData = keys.find(k => k.key === keyInput);
+        let keys = readKeys();
+        let keyData = keys.find(k => String(k.key || "").toLowerCase().trim() === keyInput);
+
+        // A different bot process may have generated the key. Refresh before
+        // rejecting it so generation and redemption use the same source of truth.
+        if (!keyData && storeHydrated) {
+          const latest = await refreshKeysFromServer();
+          if (latest) {
+            keys = latest;
+            keyData = keys.find(k => String(k.key || "").toLowerCase().trim() === keyInput);
+          }
+        }
 
         if (!keyData) return interaction.editReply({ content: "❌ Invalid key." }).catch(() => {});
 
@@ -1589,7 +1604,7 @@ async function handleInteraction(interaction) {
         keyData.userId = String(interaction.user.id);
         keyData.username = interaction.user.username;
         keyData.redeemedAt = new Date().toISOString();
-        writeKeys(keys);
+        await writeKeys(keys);
 
         const cfg = readConfig()[interaction.guildId] || {};
         const buyerRoleId = cfg.buyerRoles && cfg.buyerRoles[keyData.scriptId]
@@ -1619,7 +1634,7 @@ async function handleInteraction(interaction) {
             headers: { ...internalHeaders, "x-owner-id": interaction.user.id }, timeout: 8000
           });
           const keys = readKeys();
-          writeKeys(keys.filter(k => k.scriptId !== scriptId));
+          await writeKeys(keys.filter(k => k.scriptId !== scriptId));
           // Clear any guild panels that pointed at this script (fixes stuck panel slots)
           const cfg = readConfig();
           let panelsCleared = 0;
@@ -1788,7 +1803,7 @@ async function handleInteraction(interaction) {
             blacklistedAt: new Date().toISOString()
           });
           writeBlacklist(bl);
-          writeKeys(readKeys().filter(k =>
+          await writeKeys(readKeys().filter(k =>
             !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId))
           ));
           return interaction.editReply({
@@ -1931,7 +1946,7 @@ async function handleInteraction(interaction) {
             });
             generated.push(key);
           }
-          writeKeys(keys);
+          await writeKeys(keys);
 
           const keyList = generated.map(k => `\`${k}\``).join("\n");
           return interaction.editReply({
@@ -2405,7 +2420,7 @@ async function handleInteraction(interaction) {
             });
             writeBlacklist(bl);
             // Revoke keys only for this script
-            writeKeys(readKeys().filter(k =>
+            await writeKeys(readKeys().filter(k =>
               !(String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(scriptId))
             ));
             return `🚫 **<@${targetUser.id}>** has been blacklisted from **${scriptName}**.\nAccess to this script only has been revoked.`;
@@ -2569,7 +2584,7 @@ async function handleInteraction(interaction) {
               keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
               generated.push(key);
             }
-            writeKeys(keys);
+            await writeKeys(keys);
             return interaction.editReply({
               content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**!\n\n${generated.map(k => `\`${k}\``).join("\n")}`
             }).catch(() => {});
@@ -2605,11 +2620,11 @@ async function handleInteraction(interaction) {
             const newKeys = keys.filter(k => k.key !== key.toLowerCase().trim());
             removed = keys.length - newKeys.length;
             if (removed === 0) return interaction.editReply({ content: "❌ Key not found." }).catch(() => {});
-            writeKeys(newKeys);
+            await writeKeys(newKeys);
           } else {
             const newKeys = keys.filter(k => String(k.userId) !== String(targetUser.id));
             removed = keys.length - newKeys.length;
-            writeKeys(newKeys);
+            await writeKeys(newKeys);
           }
 
           return interaction.editReply({ content: `✅ Successfully revoked ${removed} key(s)!` }).catch(() => {});
@@ -2639,7 +2654,7 @@ async function handleInteraction(interaction) {
           });
 
           if (resetCount === 0) return interaction.editReply({ content: "ℹ️ No HWID is registered for this user." }).catch(() => {});
-          writeKeys(updatedKeys);
+          await writeKeys(updatedKeys);
           return interaction.editReply({ content: `✅ HWID has been reset for <@${targetUser.id}>! (${resetCount} key(s))` }).catch(() => {});
         } catch {
           return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
