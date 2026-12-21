@@ -67,7 +67,7 @@ const ULTRA_PRICE_IDR = "Rp 50.000";
 const ULTRA_PRICE_USD = "$5";
 /** Script upload limits. Ultra = effectively unlimited */
 const SCRIPT_LIMIT = { free: 3, premium: 10, ultra: 999999 };
-/** Panel limits (Discord /setuppanel) */
+/** Panel limits (Discord /panel) */
 const PANEL_LIMIT = { free: 3, premium: 10, ultra: 999999 };
 /** Standalone OBF tool limits */
 const OBF_LIMIT = { free: 5, premium: 15, ultra: 999999 };
@@ -1842,10 +1842,10 @@ function planCards(currentUser) {
     <div class="note">Protect your first scripts at no cost.</div>
     <ul>
       <li><b>${SCRIPT_LIMIT.free} scripts</b></li>
-      <li><b>${PANEL_LIMIT.free} panels</b> (<code>/setuppanel</code>)</li>
+      <li><b>${PANEL_LIMIT.free} panels</b> (<code>/panel</code>)</li>
       <li><b>${OBF_LIMIT.free} OBF scripts</b> (standalone tool)</li>
       <li>Lifetime whitelist · key system · HWID lock</li>
-      <li><code>/genkey</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/setwebhook</code></li>
+      <li><code>/generate-key</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/logs</code></li>
       <li>Self HWID reset (1 day cooldown)</li>
       <li class="no">Premium-only Discord commands</li>
     </ul>
@@ -2551,7 +2551,7 @@ app.get("/api/hwid/check", (req, res) => {
     Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
 
   if (isFreeMode) {
-    triggerWebhookAsync({ scriptId, key: null, hwid, userId: null, username: null });
+    triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: null, username: null });
     return res.json({ valid: true, freeMode: true });
   }
 
@@ -2573,7 +2573,7 @@ app.get("/api/hwid/check", (req, res) => {
   if (!keyData.hwid) {
     keyData.hwid = hwid;
     writeKeys(keys);
-    triggerWebhookAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+    triggerExecutionLogAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
     return res.json({ valid: true, bound: true });
   }
 
@@ -2581,7 +2581,7 @@ app.get("/api/hwid/check", (req, res) => {
     return res.json({ valid: false, reason: "HWID Mismatch - Contact Admin" });
   }
 
-  triggerWebhookAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+  triggerExecutionLogAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
   return res.json({ valid: true });
 });
 
@@ -2608,18 +2608,24 @@ app.post("/api/hwid/reset", requireInternalSecret, (req, res) => {
 
 // ==================== WEBHOOK ENDPOINTS ====================
 
-async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
+async function triggerExecutionLogAsync({ scriptId, key, hwid, userId, username }) {
   try {
     const botConfig = readBotConfig();
-    const webhookUrl = botConfig.webhooks?.[scriptId];
-    if (!webhookUrl) return;
+    const logTarget = botConfig.logChannels?.[scriptId];
+    const channelId = typeof logTarget === "string" ? logTarget : logTarget?.channelId;
+    if (!channelId) return;
 
     const db = readDB();
     const script = db.find(s => s.id === scriptId);
     const scriptName = script ? script.name : scriptId;
     const userField = userId ? `<@${userId}>` : (username || "Unknown");
+    const botToken = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+    if (!botToken) {
+      console.error("❌ Cannot send execution log: BOT_TOKEN is not configured on the API service");
+      return;
+    }
 
-    await axios.post(webhookUrl, {
+    await axios.post(`https://discord.com/api/v10/channels/${channelId}/messages`, {
       embeds: [{
         title: "K Script Executed",
         color: 0xFFD700,
@@ -2632,11 +2638,21 @@ async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
         timestamp: new Date().toISOString(),
         footer: { text: "Kyperum K" },
       }]
-    }, { timeout: 5000 });
+    }, { headers: { Authorization: `Bot ${botToken}` }, timeout: 5000 });
   } catch (err) {
-    console.error(`❌ Webhook trigger error (script: ${scriptId}): ${err.message}`);
+    console.error(`❌ Execution log error (script: ${scriptId}): ${err.message}`);
   }
 }
+
+app.post("/api/logchannel/set", requireInternalSecret, async (req, res) => {
+  const { scriptId, channelId, guildId } = req.body || {};
+  if (!scriptId || !channelId) return res.status(400).json({ error: "scriptId and channelId required" });
+  const botConfig = readBotConfig();
+  if (!botConfig.logChannels) botConfig.logChannels = {};
+  botConfig.logChannels[String(scriptId)] = { channelId: String(channelId), guildId: guildId ? String(guildId) : null };
+  await writeBotConfig(botConfig);
+  res.json({ success: true, channelId: String(channelId) });
+});
 
 app.get("/api/webhook/get", requireInternalSecret, (req, res) => {
   const { scriptId } = req.query;
@@ -3297,7 +3313,7 @@ app.get("/", (req, res) => {
     <h2>From upload to first sale</h2>
     <div class="steps">
       <div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
-      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div>
+      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/panel</span>, then whitelist buyers or generate keys.</p></div>
       <div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
     </div>
   </section>

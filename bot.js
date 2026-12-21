@@ -12,6 +12,7 @@ const {
   TextInputBuilder,
   TextInputStyle,
   PermissionFlagsBits,
+  ChannelType,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder
 } = require("discord.js");
@@ -289,7 +290,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `The command \`/${commandName}\` is only available for **Kyperum Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
-      `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+      `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
       `• 🎮 \`/freemode\` — enable free mode on your scripts\n` +
       `• 🚫 \`/blacklistrole\` — blacklist roles\n` +
       `• 🔓 \`/unblacklist role\` — unblacklist roles\n` +
@@ -556,7 +557,6 @@ async function checkPanelLimit(ownerId, guildId = null, scriptId = null) {
 const panelTempData = new Map();
 const buyerRoleTempData = new Map();
 const freeModeTempData = new Map();
-const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 
@@ -663,7 +663,7 @@ const createExtras = function createExtras(ctx) {
     // Script MUST have a panel set up
     const panelInfo = findPanelForScript(scriptId);
     if (!panelInfo || !panelInfo.channelId) {
-      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/setuppanel\` for this script first before whitelisting.`;
+      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/panel\` for this script first before whitelisting.`;
     }
 
     const keys = readKeys();
@@ -846,7 +846,7 @@ const createExtras = function createExtras(ctx) {
 
         if (candidates.length === 0) {
           await interaction.editReply({
-            content: "❌ No scripts with a panel found.\nUpload a script on the website, then run `/setuppanel` for it before using `/whitelist`."
+            content: "❌ No scripts with a panel found.\nUpload a script on the website, then run `/panel` for it before using `/whitelist`."
           }).catch(() => {});
           return true;
         }
@@ -892,7 +892,7 @@ const createExtras = function createExtras(ctx) {
 
         if (!scriptHasPanel(scriptId)) {
           await interaction.editReply({
-            content: "❌ That script has no panel. Run `/setuppanel` for it first.",
+            content: "❌ That script has no panel. Run `/panel` for it first.",
             components: []
           }).catch(() => {});
           return true;
@@ -934,7 +934,7 @@ const extras = createExtras({
 
 const commands = [
   new SlashCommandBuilder()
-    .setName("setuppanel")
+    .setName("panel")
     .setDescription("Setup panel embed with script selection (Free: 3 · Premium: 10 · Ultra: unlimited)")
     .addStringOption(o => o.setName("title").setDescription("Title").setRequired(true))
     .addStringOption(o => o.setName("description").setDescription("Description").setRequired(true)),
@@ -946,13 +946,13 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
-    .setName("setbuyerrole")
+    .setName("rolebuyer")
     .setDescription("Set buyer role for specific script")
     .addRoleOption(o => o.setName("role").setDescription("Role").setRequired(true))
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
-    .setName("genkey")
+    .setName("generate-key")
     .setDescription("Generate key")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys").setRequired(false)),
@@ -1065,13 +1065,8 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
-    .setName("setwebhook")
-    .setDescription("Set a webhook URL to receive notifications when a script is executed")
-    .addStringOption(o =>
-      o.setName("url")
-        .setDescription("Discord Webhook URL")
-        .setRequired(true)
-    ),
+    .setName("logs")
+    .setDescription("Create #kyperum-registro for script execution logs"),
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
@@ -1141,6 +1136,16 @@ function scriptSelectOptions(scripts) {
       .setLabel(s.name.length > 50 ? s.name.slice(0, 47) + "..." : s.name)
       .setValue(s.id)
   );
+}
+
+async function getOrCreateLogChannel(guild) {
+  const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === "kyperum-registro");
+  if (existing) return existing;
+  return guild.channels.create({
+    name: "kyperum-registro",
+    type: ChannelType.GuildText,
+    reason: "Kyperum execution log channel"
+  });
 }
 
 // ==================== INTERACTION HANDLER ====================
@@ -1610,7 +1615,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setuppanel_select") {
+      if (interaction.customId === "panel_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
@@ -1639,7 +1644,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setbuyerrole_select") {
+      if (interaction.customId === "rolebuyer_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
@@ -1660,33 +1665,30 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setwebhook_select") {
+      if (interaction.customId === "logs_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
-          const tempData = webhookTempData.get(interaction.user.id);
-          if (!tempData) return interaction.editReply({ content: "❌ Session expired. Run /setwebhook again." }).catch(() => {});
-          webhookTempData.delete(interaction.user.id);
-
           const myScripts = await getScriptsByOwner(interaction.user.id);
           const selectedScript = myScripts.find(s => s.id === scriptId);
           if (!selectedScript) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
 
-          await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
-            { scriptId, url: tempData.url },
+          const logChannel = await getOrCreateLogChannel(interaction.guild);
+          await axios.post(`${CONFIG.apiBase}/api/logchannel/set`,
+            { scriptId, channelId: logChannel.id, guildId: interaction.guildId },
             { headers: internalHeaders, timeout: 8000 }
           );
 
           return interaction.editReply({
-            content: `✅ Webhook set for script **${selectedScript.name}**!\nYou will receive a notification every time the script is executed.`
+            content: `✅ Execution logs for **${selectedScript.name}** will be sent to ${logChannel}.`
           }).catch(() => {});
         } catch (err) {
-          console.error(`❌ setwebhook_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+          console.error(`❌ logs_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create or configure #kyperum-registro." }).catch(() => {});
         }
       }
 
-      if (interaction.customId.startsWith("genkey_select:")) {
+      if (interaction.customId.startsWith("generate-key_select:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const parts = interaction.customId.split(":");
@@ -1917,7 +1919,7 @@ async function handleInteraction(interaction) {
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
             `**Unlock Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
-            `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+            `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
             `• 🎮 \`/freemode\` — Enable free mode on your scripts\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
@@ -2010,7 +2012,7 @@ async function handleInteraction(interaction) {
         }).catch(() => {});
       }
 
-      if (commandName === "setbuyerrole") {
+      if (commandName === "rolebuyer") {
         if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
           return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
         }
@@ -2041,7 +2043,7 @@ async function handleInteraction(interaction) {
 
           buyerRoleTempData.set(interaction.user.id, { roleId: String(role.id), roleName: role.name });
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setbuyerrole_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("rolebuyer_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
             content: `Select a script to assign buyer role **${role.name}**:`,
@@ -2053,7 +2055,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "setuppanel") {
+      if (commandName === "panel") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -2069,7 +2071,7 @@ async function handleInteraction(interaction) {
               (limitInfo.ultra
                 ? `Ultra is unlimited. Try replacing an existing panel for this script.`
                 : limitInfo.premium
-                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/setuppanel\` for a script that already has a panel to replace it.`
+                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/panel\` for a script that already has a panel to replace it.`
                   : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (10) or Ultra (unlimited).`),
             components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
               new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
@@ -2095,7 +2097,7 @@ async function handleInteraction(interaction) {
           setTimeout(() => panelTempData.delete(interaction.user.id), 5 * 60 * 1000);
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setuppanel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("panel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
             content: `Select which script you want to use for this panel:\n_Panel usage: **${limitInfo.count}/${limitInfo.max}**_`,
@@ -2159,46 +2161,36 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "setwebhook") {
+      if (commandName === "logs") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const url = interaction.options.getString("url");
-
-          if (!url.startsWith("https://discord.com/api/webhooks/") && !url.startsWith("https://discordapp.com/api/webhooks/")) {
-            return interaction.editReply({
-              content: "❌ Invalid URL! Must be a Discord webhook URL.\nExample: `https://discord.com/api/webhooks/123456/token...`"
-            }).catch(() => {});
-          }
-
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
           if (myScripts.length === 1) {
-            await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
-              { scriptId: myScripts[0].id, url },
+            const logChannel = await getOrCreateLogChannel(interaction.guild);
+            await axios.post(`${CONFIG.apiBase}/api/logchannel/set`,
+              { scriptId: myScripts[0].id, channelId: logChannel.id, guildId: interaction.guildId },
               { headers: internalHeaders, timeout: 8000 }
             );
             return interaction.editReply({
-              content: `✅ Webhook set for script **${myScripts[0].name}**!\nYou will receive a notification every time the script is executed.`
+              content: `✅ Execution logs for **${myScripts[0].name}** will be sent to ${logChannel}.`
             }).catch(() => {});
           }
 
-          webhookTempData.set(interaction.user.id, { url });
-          setTimeout(() => webhookTempData.delete(interaction.user.id), 5 * 60 * 1000);
-
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setwebhook_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("logs_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
-            content: "Select the script to attach this webhook to:",
+            content: "Select the script whose execution logs should go to #kyperum-registro:",
             components: [new ActionRowBuilder().addComponents(select)]
           }).catch(() => {});
         } catch (err) {
-          console.error(`❌ setwebhook failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+          console.error(`❌ logs failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create or configure #kyperum-registro." }).catch(() => {});
         }
       }
 
@@ -2491,7 +2483,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "genkey") {
+      if (commandName === "generate-key") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -2521,7 +2513,7 @@ async function handleInteraction(interaction) {
           }
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`genkey_select:${days}:${amount}:${interaction.user.id}`)
+            .setCustomId(`generate-key_select:${days}:${amount}:${interaction.user.id}`)
             .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
