@@ -159,8 +159,15 @@ async function findActiveScriptAccess(userId, scriptId) {
 function getPanelScriptName(message) {
   const footer = message?.embeds?.[0]?.footer?.text;
   if (!footer) return null;
-  const match = String(footer).match(/^Kyperum\s*•\s*(.+)$/i);
+  const match = String(footer).match(/^(?:Kyperum|Kingmor)(?:\s+👑)?\s*•\s*(.+)$/i);
   return match ? match[1].trim() : null;
+}
+function normalizeScriptName(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .toLowerCase();
 }
 async function findAccessForScriptButton(userId, scriptId, panelMessage = null, ownerId = null) {
   const exact = await findActiveScriptAccess(userId, scriptId);
@@ -179,7 +186,7 @@ async function findAccessForScriptButton(userId, scriptId, panelMessage = null, 
   if (ownerId) {
     const ownerScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
     const current = ownerScripts.filter(script =>
-      String(script.name || "").trim().toLowerCase() === panelScriptName.toLowerCase()
+      normalizeScriptName(script.name) === normalizeScriptName(panelScriptName)
     );
     if (current.length === 1) {
       const currentAccess = candidates.find(k => String(k.scriptId) === String(current[0].id));
@@ -190,7 +197,7 @@ async function findAccessForScriptButton(userId, scriptId, panelMessage = null, 
   const matches = [];
   for (const candidate of candidates) {
     const script = await fetchScriptById(candidate.scriptId);
-    if (script && String(script.name || "").trim().toLowerCase() === panelScriptName.toLowerCase()) {
+    if (script && normalizeScriptName(script.name) === normalizeScriptName(panelScriptName)) {
       matches.push(candidate);
     }
   }
@@ -1516,7 +1523,7 @@ async function handleInteraction(interaction) {
           }
 
           const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
-          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mobile_copy:${scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
+          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mobile_copy:${validKey.scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
