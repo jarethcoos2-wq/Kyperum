@@ -1494,8 +1494,11 @@ function requireAuth(req, res, next) {
   if (!req.session.selectedBot) req.session.selectedBot = "1";
   next();
 }
+function isOwnerUser(user) {
+  return !!user && String(user.id) === String(ADMIN_USER_ID);
+}
 function isAdmin(req, res, next) {
-  if (!req.session || !req.session.user || req.session.user.id !== ADMIN_USER_ID) {
+  if (!req.session || !isOwnerUser(req.session.user)) {
     return res.status(403).send(`Forbidden — You are logged in as ${req.session?.user?.id || "not logged in"}, but admin requires ${ADMIN_USER_ID}`);
   }
   next();
@@ -1778,7 +1781,7 @@ async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(
 function page({ req, title, active, body, script, bare }) {
   const user = req.session && req.session.user;
   const prem = user ? isPremium(user.id) : false;
-  const isAdminUser = user && user.id === ADMIN_USER_ID;
+  const isAdminUser = isOwnerUser(user);
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "K Premium" : "Free"}</span>
@@ -1982,7 +1985,7 @@ app.get("/api/whoami", (req, res) => {
     loggedIn: true,
     id: req.session.user.id,
     username: req.session.user.username,
-    isAdmin: req.session.user.id === ADMIN_USER_ID,
+    isAdmin: isOwnerUser(req.session.user),
     adminUserIdInServer: ADMIN_USER_ID,
   });
 });
@@ -2043,7 +2046,7 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
 
 // Admin can view original source from any user
 app.get("/api/scripts/:id/source/admin", (req, res) => {
-  const sessionAdmin = req.session && req.session.user && req.session.user.id === ADMIN_USER_ID;
+  const sessionAdmin = req.session && isOwnerUser(req.session.user);
   const headerAdmin = (() => {
     const provided = req.headers["x-requester-id"];
     const secret = req.headers["x-api-secret"];
@@ -2078,7 +2081,7 @@ app.get("/api/scripts/:id/source/admin", (req, res) => {
 
 // Admin download source as .lua file
 app.get("/api/scripts/:id/source/admin/download", (req, res) => {
-  const sessionAdmin = req.session && req.session.user && req.session.user.id === ADMIN_USER_ID;
+  const sessionAdmin = req.session && isOwnerUser(req.session.user);
   const headerAdmin = (() => {
     const provided = req.headers["x-requester-id"];
     const secret = req.headers["x-api-secret"];
