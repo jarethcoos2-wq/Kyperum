@@ -1151,14 +1151,13 @@ const commands = [
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
-const commandsToRegister = commands.filter(command => !["premium", "keypremium"].includes(command.name));
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
   client.once("ready", async () => {
     const rest = new REST({ version: "10" }).setToken(botConfig.token);
     try {
-      await rest.put(Routes.applicationCommands(botConfig.clientId), { body: commandsToRegister });
+      await rest.put(Routes.applicationCommands(botConfig.clientId), { body: commands });
       console.log(`👑 [${botConfig.name}] Bot ready: ${client.user.tag}`);
       console.log(`🔗 API_BASE: ${CONFIG.apiBase}`);
       console.log(`💎 Premium: ${PREMIUM_INFO.priceIDR} / ${PREMIUM_INFO.priceUSD}`);
