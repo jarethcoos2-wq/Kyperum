@@ -137,13 +137,35 @@ function isActiveScriptAccess(key, userId, scriptId = null) {
   const expiry = Date.parse(key.expiry);
   return Number.isFinite(expiry) && expiry >= Date.now();
 }
-function writeKeys(data) {
-  const keys = Array.isArray(data) ? data.map((k) => ({
+function normalizeKeyRecords(data) {
+  return Array.isArray(data) ? data.map((k) => ({
     ...k,
     key: String(k.key || "").toLowerCase().trim(),
     scriptId: k.scriptId != null ? String(k.scriptId) : k.scriptId,
     userId: k.userId != null ? String(k.userId) : k.userId,
   })) : [];
+}
+async function findActiveScriptAccess(userId, scriptId) {
+  let access = readKeys().find(k => isActiveScriptAccess(k, userId, scriptId));
+  if (access || !storeHydrated) return access;
+
+  // Another bot process may have written the key after this process' last refresh.
+  // Refresh only on a miss so normal button handling remains fast and the local
+  // cache is never replaced by an empty response.
+  try {
+    const latest = await pullStore("keys");
+    if (Array.isArray(latest)) {
+      const normalized = normalizeKeyRecords(latest);
+      storeCache.keys = normalized;
+      access = normalized.find(k => isActiveScriptAccess(k, userId, scriptId));
+    }
+  } catch (err) {
+    console.warn(`⚠️ Could not refresh keys while checking access: ${err.message}`);
+  }
+  return access;
+}
+function writeKeys(data) {
+  const keys = normalizeKeyRecords(data);
   storeCache.keys = keys;
   return queuePush("keys", keys);
 }
@@ -1392,7 +1414,7 @@ async function handleInteraction(interaction) {
         let loader;
         if (freeMode) loader = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         else {
-          const access = readKeys().find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
+          const access = await findActiveScriptAccess(interaction.user.id, scriptId);
           if (!access) return interaction.editReply({ content: "❌ You don't have access to this script." }).catch(() => {});
           loader = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         }
@@ -1428,7 +1450,7 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = keys.find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
+          const validKey = await findActiveScriptAccess(interaction.user.id, scriptId);
 
           if (!validKey) {
             return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
@@ -1466,7 +1488,7 @@ async function handleInteraction(interaction) {
           if (!buyerRoleId) return interaction.editReply({ content: "❌ Buyer role has not been set for this script!" }).catch(() => {});
 
           const keys = readKeys();
-          const validKey = keys.find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
+          const validKey = await findActiveScriptAccess(interaction.user.id, scriptId);
           if (!validKey) return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
 
           const member = await interaction.guild.members.fetch(interaction.user.id);
