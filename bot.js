@@ -162,7 +162,7 @@ function getPanelScriptName(message) {
   const match = String(footer).match(/^Kyperum\s*•\s*(.+)$/i);
   return match ? match[1].trim() : null;
 }
-async function findAccessForScriptButton(userId, scriptId, panelMessage = null) {
+async function findAccessForScriptButton(userId, scriptId, panelMessage = null, ownerId = null) {
   const exact = await findActiveScriptAccess(userId, scriptId);
   if (exact) return exact;
 
@@ -171,10 +171,21 @@ async function findAccessForScriptButton(userId, scriptId, panelMessage = null) 
   const latest = await refreshKeysFromServer();
   const source = latest || readKeys();
   const candidates = source.filter(k => isActiveScriptAccess(k, userId));
-  if (candidates.length === 1) return candidates[0];
-
   const panelScriptName = getPanelScriptName(panelMessage);
-  if (!panelScriptName || candidates.length === 0) return null;
+  if (candidates.length === 0) return null;
+
+  // A panel can outlive a deleted/re-uploaded script and retain the old ID.
+  // Resolve the current script by its owner and the name displayed by the panel.
+  if (ownerId) {
+    const ownerScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
+    const current = ownerScripts.filter(script =>
+      String(script.name || "").trim().toLowerCase() === panelScriptName.toLowerCase()
+    );
+    if (current.length === 1) {
+      const currentAccess = candidates.find(k => String(k.scriptId) === String(current[0].id));
+      if (currentAccess) return currentAccess;
+    }
+  }
 
   const matches = [];
   for (const candidate of candidates) {
@@ -183,7 +194,10 @@ async function findAccessForScriptButton(userId, scriptId, panelMessage = null) 
       matches.push(candidate);
     }
   }
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length === 1) return matches[0];
+  // Legacy panels without a readable footer can still be recovered safely
+  // when the user has only one active access.
+  return !panelScriptName && candidates.length === 1 ? candidates[0] : null;
 }
 async function refreshKeysFromServer() {
   try {
@@ -1376,25 +1390,6 @@ function scriptSelectOptions(scripts) {
   );
 }
 
-async function accessSelectOptions(userId) {
-  const latest = await refreshKeysFromServer();
-  const accesses = (latest || readKeys()).filter(k => isActiveScriptAccess(k, userId));
-  const unique = new Map();
-  for (const access of accesses) {
-    const scriptId = String(access.scriptId || "");
-    if (!scriptId || unique.has(scriptId)) continue;
-    const script = await fetchScriptById(scriptId);
-    if (script && script.enabled !== false) unique.set(scriptId, script);
-  }
-  return [...unique.values()]
-    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
-    .slice(0, 25)
-    .map(script => new StringSelectMenuOptionBuilder()
-      .setLabel(String(script.name).length > 100 ? String(script.name).slice(0, 97) + "..." : String(script.name))
-      .setValue(String(script.id))
-    );
-}
-
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
@@ -1438,28 +1433,6 @@ async function handleInteraction(interaction) {
     }
 
     // ==================== BUTTONS ====================
-    if (interaction.isStringSelectMenu() && interaction.customId === "getscript_select") {
-      await interaction.deferUpdate().catch(() => {});
-      try {
-        const scriptId = interaction.values[0];
-        const access = await findActiveScriptAccess(interaction.user.id, scriptId);
-        const script = await fetchScriptById(scriptId);
-        if (!access || !script || script.enabled === false) {
-          return interaction.editReply({ content: "❌ You don't have active access to that script.", components: [] }).catch(() => {});
-        }
-        const loaderCode = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
-        return interaction.editReply({
-          content: `\`\`\`lua\n${loaderCode}\n\`\`\``,
-          components: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(`mobile_copy:${scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary)
-          )]
-        }).catch(() => {});
-      } catch (err) {
-        console.error("Get script selection error:", err);
-        return interaction.editReply({ content: "❌ Failed to get script.", components: [] }).catch(() => {});
-      }
-    }
-
     if (interaction.isButton() && interaction.customId.startsWith("cookie_claim:")) {
       const [, sid, ownerId, durationText] = interaction.customId.split(":");
       if (cookieClaimed.has(interaction.message.id)) return interaction.reply({content:"⌛ Someone already claimed this cookie.",ephemeral:true}).catch(()=>{});
@@ -1536,20 +1509,9 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = await findAccessForScriptButton(interaction.user.id, scriptId, interaction.message);
+          const validKey = await findAccessForScriptButton(interaction.user.id, scriptId, interaction.message, parts[1]);
 
           if (!validKey) {
-            const options = await accessSelectOptions(interaction.user.id);
-            if (options.length > 1) {
-              const select = new StringSelectMenuBuilder()
-                .setCustomId("getscript_select")
-                .setPlaceholder("Select the script to get...")
-                .addOptions(options);
-              return interaction.editReply({
-                content: "Select which script you want to receive:",
-                components: [new ActionRowBuilder().addComponents(select)]
-              }).catch(() => {});
-            }
             return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
           }
 

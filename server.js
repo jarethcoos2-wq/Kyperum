@@ -2333,7 +2333,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   };
 
   db.push(script);
-  writeDB(db);
+  await writeDB(db);
   await saveScriptSource(id, protectedPayload);
 
   console.log(`✅ Script created: "${script.name}" (${script.id}) by ${script.ownerId}`);
@@ -2378,7 +2378,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   }
 
   script.updatedAt = new Date().toISOString();
-  writeDB(db);
+  await writeDB(db);
 
   console.log(`✏️  Script updated: "${script.name}" (${script.id}) by ${script.ownerId}`);
 
@@ -2388,13 +2388,13 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   });
 });
 
-app.post("/api/scripts/:id/toggle", requireAuth, (req, res) => {
+app.post("/api/scripts/:id/toggle", requireAuth, async (req, res) => {
   const db = readDB();
   const script = db.find((x) => x.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   script.enabled = !script.enabled;
-  writeDB(db);
+  await writeDB(db);
   res.json({ success: true, enabled: script.enabled });
 });
 
@@ -2406,7 +2406,7 @@ app.delete("/api/scripts/:id", requireAuth, async (req, res) => {
   const script = db[index];
   await deleteScriptSource(script.id);
   db.splice(index, 1);
-  writeDB(db);
+  await writeDB(db);
   res.json({ success: true });
 });
 
@@ -2420,7 +2420,7 @@ app.delete("/api/scripts/internal/:id", requireInternalSecret, async (req, res) 
   const script = db[index];
   await deleteScriptSource(script.id);
   db.splice(index, 1);
-  writeDB(db);
+  await writeDB(db);
   res.json({ success: true, name: script.name });
 });
 
@@ -2429,6 +2429,11 @@ app.get("/api/panels/count", requireInternalSecret, (req, res) => {
   const ownerId = req.query.ownerId;
   if (!ownerId) return res.status(400).json({ error: "ownerId required" });
   const botConfig = readBotConfig();
+  const ownedScriptIds = new Set(
+    readDB()
+      .filter(script => String(script.ownerId) === String(ownerId))
+      .map(script => String(script.id))
+  );
   let count = 0;
   const seen = new Set();
   for (const guildId of Object.keys(botConfig)) {
@@ -2437,12 +2442,12 @@ app.get("/api/panels/count", requireInternalSecret, (req, res) => {
     if (g.panels && typeof g.panels === "object") {
       for (const sid of Object.keys(g.panels)) {
         const p = g.panels[sid];
-        if (p && String(p.ownerId) === String(ownerId) && !seen.has(sid)) {
+        if (p && String(p.ownerId) === String(ownerId) && ownedScriptIds.has(String(sid)) && !seen.has(sid)) {
           seen.add(sid);
           count++;
         }
       }
-    } else if (g.panelScriptId && String(g.panelOwnerId) === String(ownerId) && !seen.has(g.panelScriptId)) {
+    } else if (g.panelScriptId && String(g.panelOwnerId) === String(ownerId) && ownedScriptIds.has(String(g.panelScriptId)) && !seen.has(g.panelScriptId)) {
       seen.add(g.panelScriptId);
       count++;
     }
