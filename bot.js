@@ -1208,6 +1208,39 @@ function scriptSelectOptions(scripts) {
   );
 }
 
+function buildCookieGameScriptPicker(scripts, page, durationMs) {
+  const sortedScripts = [...scripts].sort((a, b) => a.name.localeCompare(b.name));
+  const totalPages = Math.max(1, Math.ceil(sortedScripts.length / 25));
+  const currentPage = Math.min(Math.max(Number(page) || 0, 0), totalPages - 1);
+  const pageScripts = sortedScripts.slice(currentPage * 25, (currentPage + 1) * 25);
+  const durationValue = durationMs || 0;
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`cookiegame_select:${durationValue}`)
+    .setPlaceholder("Selecciona uno de tus scripts...")
+    .addOptions(scriptSelectOptions(pageScripts));
+  const components = [new ActionRowBuilder().addComponents(select)];
+
+  if (totalPages > 1) {
+    components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`cookiegame_page:${Math.max(0, currentPage - 1)}:${durationValue}`)
+        .setLabel("⬅️ Anterior")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(currentPage === 0),
+      new ButtonBuilder()
+        .setCustomId(`cookiegame_page:${Math.min(totalPages - 1, currentPage + 1)}:${durationValue}`)
+        .setLabel("Siguiente ➡️")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(currentPage >= totalPages - 1)
+    ));
+  }
+
+  return {
+    content: `🍪 Selecciona cuál de tus scripts quieres usar en este Cookie Game${totalPages > 1 ? ` (página ${currentPage + 1} de ${totalPages})` : ""}:`,
+    components
+  };
+}
+
 async function getOrCreateLogChannel(guild) {
   const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === "kyperum-registro");
   if (existing) return existing;
@@ -1351,6 +1384,24 @@ async function handleInteraction(interaction) {
     }
 
     if (await extras.handle(interaction)) return;
+
+    if (interaction.isButton() && String(interaction.customId || "").startsWith("cookiegame_page:")) {
+      await interaction.deferUpdate().catch(() => {});
+      try {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.editReply({ content: "❌ No tienes permiso.", components: [] }).catch(() => {});
+        }
+        const [, pageRaw, durationRaw] = interaction.customId.split(":");
+        const myScripts = await getScriptsByOwner(interaction.user.id);
+        if (myScripts.length === 0) {
+          return interaction.editReply({ content: "❌ No tienes scripts creados para seleccionar.", components: [] }).catch(() => {});
+        }
+        return interaction.editReply(buildCookieGameScriptPicker(myScripts, Number(pageRaw), Number(durationRaw) || null)).catch(() => {});
+      } catch (err) {
+        console.error(`❌ cookiegame page failed: ${describeAxiosError(err)}`);
+        return interaction.editReply({ content: "❌ No se pudo cargar la lista de scripts. Inténtalo de nuevo.", components: [] }).catch(() => {});
+      }
+    }
 
     if (interaction.isButton() && String(interaction.customId || "").startsWith("cookiegame:")) {
       return handleCookieGameClick(interaction);
@@ -1892,7 +1943,7 @@ async function handleInteraction(interaction) {
       }
 
       if (interaction.customId.startsWith("cookiegame_select:")) {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        await interaction.deferUpdate().catch(() => {});
         try {
           const durationValue = Number(interaction.customId.split(":")[1] || 0);
           const myScripts = await getScriptsByOwner(interaction.user.id);
@@ -2415,14 +2466,7 @@ async function handleInteraction(interaction) {
           }
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ No tienes scripts creados para seleccionar." }).catch(() => {});
-          const select = new StringSelectMenuBuilder()
-            .setCustomId(`cookiegame_select:${durationMs || 0}`)
-            .setPlaceholder("Selecciona uno de tus scripts...")
-            .addOptions(scriptSelectOptions(myScripts));
-          return interaction.editReply({
-            content: "🍪 Selecciona cuál de tus scripts quieres usar en este Cookie Game:",
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
+          return interaction.editReply(buildCookieGameScriptPicker(myScripts, 0, durationMs)).catch(() => {});
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
