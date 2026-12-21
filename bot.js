@@ -1126,12 +1126,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("cookiegame")
-    .setDescription("Play Cookie Game; winners access the script through its existing panel")
-    .addStringOption(o =>
-      o.setName("script")
-        .setDescription("Script ID or exact script name")
-        .setRequired(true)
-    )
+    .setDescription("Start Cookie Game by selecting one of your scripts")
     .addStringOption(o =>
       o.setName("duration")
         .setDescription("Winner access: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
@@ -1903,7 +1898,7 @@ async function handleInteraction(interaction) {
           const myScripts = await getScriptsByOwner(interaction.user.id);
           const scriptId = interaction.values[0];
           const script = myScripts.find(s => String(s.id) === String(scriptId));
-          if (!script) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
+          if (!script) return interaction.editReply({ content: "❌ Ese script no existe o no te pertenece." }).catch(() => {});
           return await createCookieGameFromInteraction(interaction, script, durationValue || null);
         } catch (err) {
           console.error(`❌ cookiegame_select failed: ${describeAxiosError(err)}`);
@@ -2418,12 +2413,16 @@ async function handleInteraction(interaction) {
           if (durationMs === undefined) {
             return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo` o `1y`. Sin duración = permanente." }).catch(() => {});
           }
-          const requestedScript = interaction.options.getString("script", true).trim();
           const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-          const script = myScripts.find(s => String(s.id) === requestedScript || String(s.name).toLowerCase() === requestedScript.toLowerCase());
-          if (!script) return interaction.editReply({ content: "❌ Script no encontrado o no te pertenece. Usa el ID o el nombre exacto del script." }).catch(() => {});
-          return await createCookieGameFromInteraction(interaction, script, durationMs);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ No tienes scripts creados para seleccionar." }).catch(() => {});
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`cookiegame_select:${durationMs || 0}`)
+            .setPlaceholder("Selecciona uno de tus scripts...")
+            .addOptions(scriptSelectOptions(myScripts));
+          return interaction.editReply({
+            content: "🍪 Selecciona cuál de tus scripts quieres usar en este Cookie Game:",
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
