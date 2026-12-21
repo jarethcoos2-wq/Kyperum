@@ -1146,6 +1146,15 @@ const commands = [
     ),
 
   new SlashCommandBuilder()
+    .setName("dropkey")
+    .setDescription("Start a timed key drop for one of your scripts")
+    .addStringOption(o =>
+      o.setName("duration")
+        .setDescription("Access duration: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
     .setName("logs")
     .setDescription("Create #kyperum-registro for script execution logs"),
 ].map(c => c.toJSON());
@@ -1254,6 +1263,39 @@ function buildCookieGameScriptPicker(scripts, page, durationMs) {
   };
 }
 
+function buildDropKeyScriptPicker(scripts, page, durationMs) {
+  const sortedScripts = [...scripts].sort((a, b) => a.name.localeCompare(b.name));
+  const totalPages = Math.max(1, Math.ceil(sortedScripts.length / 25));
+  const currentPage = Math.min(Math.max(Number(page) || 0, 0), totalPages - 1);
+  const pageScripts = sortedScripts.slice(currentPage * 25, (currentPage + 1) * 25);
+  const durationValue = durationMs || 0;
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`dropkey_select:${durationValue}`)
+    .setPlaceholder("Selecciona uno de tus scripts...")
+    .addOptions(scriptSelectOptions(pageScripts));
+  const components = [new ActionRowBuilder().addComponents(select)];
+
+  if (totalPages > 1) {
+    components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`dropkey_page:${Math.max(0, currentPage - 1)}:${durationValue}`)
+        .setLabel("⬅️ Anterior")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(currentPage === 0),
+      new ButtonBuilder()
+        .setCustomId(`dropkey_page:${Math.min(totalPages - 1, currentPage + 1)}:${durationValue}`)
+        .setLabel("Siguiente ➡️")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(currentPage >= totalPages - 1)
+    ));
+  }
+
+  return {
+    content: `🔑 Selecciona cuál de tus scripts recibirá la key${totalPages > 1 ? ` (página ${currentPage + 1} de ${totalPages})` : ""}:`,
+    components
+  };
+}
+
 async function getOrCreateLogChannel(guild) {
   const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === "kyperum-registro");
   if (existing) return existing;
@@ -1280,6 +1322,75 @@ function formatCookieDuration(durationMs) {
   const units = [[365 * 24 * 60 * 60 * 1000, "year(s)"], [30 * 24 * 60 * 60 * 1000, "month(s)"], [24 * 60 * 60 * 1000, "day(s)"], [60 * 60 * 1000, "hour(s)"], [60 * 1000, "minute(s)"]];
   const unit = units.find(([ms]) => durationMs % ms === 0) || units[units.length - 1];
   return `${Math.round(durationMs / unit[0])} ${unit[1]}`;
+}
+
+async function runDropKeyCountdown(message, script, ownerId, durationMs, panelInfo) {
+  let keySaved = false;
+  try {
+    for (let remaining = 9; remaining >= 1; remaining -= 1) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      await message.edit({ content: `# KEY DROP !!\n${remaining}`, allowedMentions: { parse: [] } }).catch(() => {});
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+
+    const keys = readKeys();
+    let key;
+    do { key = generateKey(); }
+    while (keys.some(entry => String(entry.key || "").toLowerCase() === key));
+
+    const dropTime = new Date();
+    const createdAt = dropTime.toISOString();
+    const expiry = durationMs === null ? null : new Date(dropTime.getTime() + durationMs).toISOString();
+    keys.push({
+      key,
+      hwid: null,
+      userId: null,
+      username: null,
+      scriptId: String(script.id),
+      redeemedAt: null,
+      expiry,
+      createdAt,
+      createdBy: String(ownerId),
+      source: "dropkey"
+    });
+    await writeKeys(keys);
+    keySaved = true;
+
+    const durationText = durationMs === null ? "permanente" : formatCookieDuration(durationMs);
+    const result = `# GOOO!!\n\n🔑 Key para **${script.name}**: \`${key}\`\n\nAcceso: **${durationText}**, desde este momento.\nCanjéala con **Redeem Key** en el panel <#${panelInfo.channelId}>. La primera persona que la canjee obtiene el acceso; solo se usa una vez.`;
+    try {
+      await message.edit({ content: result, allowedMentions: { parse: [] } });
+    } catch {
+      await message.channel.send({ content: result, allowedMentions: { parse: [] } });
+    }
+  } catch (err) {
+    console.error(`❌ dropkey countdown failed: ${describeAxiosError(err)}`);
+    const failure = keySaved
+      ? "❌ La key se generó, pero no se pudo publicar. Contacta al administrador del servidor."
+      : "❌ No se pudo completar el drop de key. No se publicó ninguna key.";
+    await message.edit({ content: failure, allowedMentions: { parse: [] } }).catch(() => {});
+  }
+}
+
+async function createDropKeyFromInteraction(interaction, script, durationMs) {
+  const panelInfo = findPanelForScriptInGuild(interaction.guildId, script.id);
+  if (!panelInfo) {
+    return interaction.editReply({
+      content: `❌ **${script.name}** todavía no tiene un panel en este servidor. Ejecuta \`/panel\` para crear uno antes de iniciar el drop.`,
+      components: []
+    }).catch(() => {});
+  }
+
+  let channel = interaction.channel;
+  if (!channel || typeof channel.send !== "function") {
+    if (!interaction.channelId) throw new Error("No se pudo resolver el canal de la interacción.");
+    channel = await interaction.client.channels.fetch(interaction.channelId);
+  }
+  if (!channel || typeof channel.send !== "function") throw new Error("El canal de la interacción no admite mensajes.");
+
+  const message = await channel.send({ content: "# KEY DROP !!\n10", allowedMentions: { parse: [] } });
+  await interaction.editReply({ content: `✅ Drop de key iniciado para **${script.name}** en <#${channel.id}>.`, components: [] }).catch(() => {});
+  void runDropKeyCountdown(message, script, interaction.user.id, durationMs, panelInfo);
 }
 
 async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) {
@@ -1420,6 +1531,24 @@ async function handleInteraction(interaction) {
         return interaction.editReply(buildCookieGameScriptPicker(myScripts, Number(pageRaw), Number(durationRaw) || null)).catch(() => {});
       } catch (err) {
         console.error(`❌ cookiegame page failed: ${describeAxiosError(err)}`);
+        return interaction.editReply({ content: "❌ No se pudo cargar la lista de scripts. Inténtalo de nuevo.", components: [] }).catch(() => {});
+      }
+    }
+
+    if (interaction.isButton() && String(interaction.customId || "").startsWith("dropkey_page:")) {
+      await interaction.deferUpdate().catch(() => {});
+      try {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.editReply({ content: "❌ No tienes permiso.", components: [] }).catch(() => {});
+        }
+        const [, pageRaw, durationRaw] = interaction.customId.split(":");
+        const myScripts = await getScriptsByOwner(interaction.user.id);
+        if (myScripts.length === 0) {
+          return interaction.editReply({ content: "❌ No tienes scripts creados para seleccionar.", components: [] }).catch(() => {});
+        }
+        return interaction.editReply(buildDropKeyScriptPicker(myScripts, Number(pageRaw), Number(durationRaw) || null)).catch(() => {});
+      } catch (err) {
+        console.error(`❌ dropkey page failed: ${describeAxiosError(err)}`);
         return interaction.editReply({ content: "❌ No se pudo cargar la lista de scripts. Inténtalo de nuevo.", components: [] }).catch(() => {});
       }
     }
@@ -1643,6 +1772,10 @@ async function handleInteraction(interaction) {
         const keyData = keys.find(k => k.key === keyInput);
 
         if (!keyData) return interaction.editReply({ content: "❌ Invalid key." }).catch(() => {});
+
+        if (keyData.expiry && new Date(keyData.expiry).getTime() < Date.now()) {
+          return interaction.editReply({ content: "❌ This key has expired." }).catch(() => {});
+        }
 
         const existingKey = keys.find(k =>
           k.key !== keyInput &&
@@ -1975,6 +2108,24 @@ async function handleInteraction(interaction) {
         } catch (err) {
           console.error(`❌ cookiegame_select failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: cookieGameFailureMessage(err) }).catch(() => {});
+        }
+      }
+
+      if (interaction.customId.startsWith("dropkey_select:")) {
+        await interaction.deferUpdate().catch(() => {});
+        try {
+          if (!hasPermission(interaction.member, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ No tienes permiso.", components: [] }).catch(() => {});
+          }
+          const durationValue = Number(interaction.customId.split(":")[1] || 0);
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const scriptId = interaction.values[0];
+          const script = myScripts.find(item => String(item.id) === String(scriptId));
+          if (!script) return interaction.editReply({ content: "❌ Ese script no existe o no te pertenece.", components: [] }).catch(() => {});
+          return await createDropKeyFromInteraction(interaction, script, durationValue || null);
+        } catch (err) {
+          console.error(`❌ dropkey_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ No se pudo iniciar el drop de key. Inténtalo de nuevo.", components: [] }).catch(() => {});
         }
       }
 
@@ -2491,6 +2642,28 @@ async function handleInteraction(interaction) {
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: cookieGameFailureMessage(err) }).catch(() => {});
+        }
+      }
+
+      if (commandName === "dropkey") {
+        if (!interaction.guild) {
+          return interaction.reply({ content: "❌ Usa este comando dentro de un servidor.", ephemeral: true }).catch(() => {});
+        }
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No tienes permiso.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const durationMs = parseCookieDuration(interaction.options.getString("duration"));
+          if (durationMs === undefined) {
+            return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo` o `1y`. Sin duración = permanente." }).catch(() => {});
+          }
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ No tienes scripts creados para seleccionar." }).catch(() => {});
+          return interaction.editReply(buildDropKeyScriptPicker(myScripts, 0, durationMs)).catch(() => {});
+        } catch (err) {
+          console.error(`❌ dropkey failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ No se pudo iniciar el drop de key. Inténtalo de nuevo." }).catch(() => {});
         }
       }
 
