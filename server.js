@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
+const { countries: COUNTRY_METADATA, languages: LANGUAGE_METADATA } = require("countries-list");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -65,6 +66,54 @@ const PREMIUM_PRICE_IDR = "Rp 20.000";
 const PREMIUM_PRICE_USD = "$2";
 const ULTRA_PRICE_IDR = "Rp 50.000";
 const ULTRA_PRICE_USD = "$5";
+const SUPPORTED_UI_LANGUAGE_CODES = ["en", "es", "pt", "fr", "de", "it", "id", "ja", "zh", "ar", "hi", "ko", "ru", "tr", "vi", "th"];
+const COUNTRY_CURRENCIES = Object.fromEntries(Object.entries(COUNTRY_METADATA).map(([code, country]) => {
+  const currency = (country.currency || []).find(value => /^[A-Z]{3}$/.test(value)) || "USD";
+  return [code, currency];
+}));
+const LOCALE_COUNTRY_CHOICES = Object.entries(COUNTRY_METADATA).map(([code, country]) => [code, COUNTRY_CURRENCIES[code], country.name]);
+const LOCALE_LANGUAGE_CHOICES = SUPPORTED_UI_LANGUAGE_CODES.map(code => [code, LANGUAGE_METADATA[code]?.native || code, LANGUAGE_METADATA[code]?.name || code]);
+const FALLBACK_USD_RATES = {
+  USD: 1, MXN: 17.5, COP: 4000, IDR: 16000, EUR: 0.93, GBP: 0.79, BRL: 5.4, CAD: 1.37, AUD: 1.53,
+  JPY: 150, CNY: 7.2, INR: 84, KRW: 1400, RUB: 95, TRY: 35, VND: 25000, THB: 35, SGD: 1.35, MYR: 4.7,
+  PHP: 57, AED: 3.67, SAR: 3.75, PKR: 280, BDT: 120, NGN: 1600, ZAR: 18, CHF: 0.88, SEK: 10.5, NOK: 10.7,
+  PLN: 4, ILS: 3.7,
+};
+let usdExchangeRateCache = null;
+function isSupportedUiLanguage(value) {
+  return SUPPORTED_UI_LANGUAGE_CODES.includes(String(value || "").toLowerCase());
+}
+function normalizeCountryCode(value) {
+  const code = String(value || "").toUpperCase();
+  return Object.prototype.hasOwnProperty.call(COUNTRY_CURRENCIES, code) ? code : "US";
+}
+function getCountryCurrency(countryCode) {
+  return COUNTRY_CURRENCIES[normalizeCountryCode(countryCode)] || "USD";
+}
+async function getUsdExchangeRates() {
+  if (usdExchangeRateCache && usdExchangeRateCache.expiresAt > Date.now()) return usdExchangeRateCache;
+  try {
+    const response = await axios.get("https://open.er-api.com/v6/latest/USD", { timeout: 7000 });
+    const data = response.data || {};
+    if (data.result === "success" && data.rates && Number(data.rates.USD) === 1) {
+      usdExchangeRateCache = {
+        rates: data.rates,
+        updatedAt: data.time_last_update_utc || new Date().toISOString(),
+        approximate: false,
+        expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+      };
+      return usdExchangeRateCache;
+    }
+  } catch (err) {
+    console.warn("Using cached/fallback currency rates:", err.message);
+  }
+  if (usdExchangeRateCache) {
+    usdExchangeRateCache = { ...usdExchangeRateCache, approximate: true, expiresAt: Date.now() + 15 * 60 * 1000 };
+    return usdExchangeRateCache;
+  }
+  usdExchangeRateCache = { rates: FALLBACK_USD_RATES, updatedAt: null, approximate: true, expiresAt: Date.now() + 15 * 60 * 1000 };
+  return usdExchangeRateCache;
+}
 /** Script upload limits. Ultra = effectively unlimited */
 const SCRIPT_LIMIT = { free: 3, premium: 10, ultra: 999999 };
 /** Panel limits (Discord /panel) */
@@ -366,6 +415,8 @@ function pricingLabels() {
   return {
     premiumIdr: money(20000, "Rp"), premiumUsd: money(2, "$"),
     ultraIdr: money(50000, "Rp"), ultraUsd: money(5, "$"), discount: d,
+    premiumIdrAmount: Math.round(20000 * factor), premiumUsdAmount: 2 * factor,
+    ultraIdrAmount: Math.round(50000 * factor), ultraUsdAmount: 5 * factor,
   };
 }
 function readCooldowns() { return readJSON(HWID_COOLDOWN_FILE, {}); }
@@ -462,7 +513,7 @@ async function upsertDiscordUser(discordUser) {
   );
 
   const row = await pool.query(
-    `SELECT selected_bot FROM users WHERE discord_id = $1`,
+    `SELECT selected_bot, preferred_language, preferred_country FROM users WHERE discord_id = $1`,
     [String(discordUser.id)]
   );
   const selectedBot = row.rows[0]?.selected_bot || null;
@@ -472,6 +523,8 @@ async function upsertDiscordUser(discordUser) {
     username: discordUser.username,
     avatar,
     selectedBot: selectedBot === "1" ? "1" : null,
+    preferredLanguage: isSupportedUiLanguage(row.rows[0]?.preferred_language) ? row.rows[0].preferred_language : "en",
+    preferredCountry: normalizeCountryCode(row.rows[0]?.preferred_country),
   };
 }
 
@@ -501,12 +554,16 @@ async function initPostgres() {
         username TEXT NOT NULL,
         avatar TEXT,
         selected_bot TEXT,
+        preferred_language TEXT NOT NULL DEFAULT 'en',
+        preferred_country TEXT NOT NULL DEFAULT 'US',
         first_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_bot TEXT`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'en'`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_country TEXT NOT NULL DEFAULT 'US'`);
 
     // Persistent express-session data: Discord login survives Railway restarts/deploys.
     await client.query(`
@@ -1967,6 +2024,49 @@ function $(i){return document.getElementById(i);}
 function toast(msg,type){var t=document.createElement('div');t.className='toast '+(type||'');t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.classList.add('show');},10);setTimeout(function(){t.classList.remove('show');setTimeout(function(){t.remove();},300);},3400);}
 function toggleNav(){$('navLinks').classList.toggle('open');}
 async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard','ok');}catch(e){toast('Copy failed','err');}}
+var KYPERUM_I18N_LANGS=['en','es','pt','fr','de','it','id','ja','zh','ar','hi','ko','ru','tr','vi','th'];
+var KYPERUM_I18N={
+  'nav.home':['Home','Inicio','Início','Accueil','Startseite','Home','Beranda','ホーム','首页','الرئيسية','मुख्य पृष्ठ','홈','Главная','Ana sayfa','Trang chủ','หน้าแรก'],
+  'nav.dashboard':['Dashboard','Panel','Painel','Tableau de bord','Dashboard','Dashboard','Dasbor','ダッシュボード','控制台','لوحة التحكم','डैशबोर्ड','대시보드','Панель','Kontrol paneli','Bảng điều khiển','แดชบอร์ด'],
+  'nav.bot':['Bot identity','Identidad del bot','Identidade do bot','Identité du bot','Bot-Identität','Identità del bot','Identitas bot','ボット設定','机器人身份','هوية البوت','बॉट पहचान','봇 정체성','Профиль бота','Bot kimliği','Danh tính bot','ตัวตนบอต'],
+  'nav.obf':['Obfuscator','Ofuscador','Ofuscador','Obfuscateur','Obfuscator','Offuscatore','Obfuscator','難読化ツール','混淆器','أداة التشويش','ऑबफस्केटर','난독화 도구','Обфускатор','Obfuscator','Công cụ làm rối','เครื่องมือทำให้อ่านยาก'],
+  'nav.plans':['Plans','Planes','Planos','Offres','Tarife','Piani','Paket','プラン','套餐','الخطط','योजनाएँ','요금제','Тарифы','Planlar','Gói dịch vụ','แพ็กเกจ'],
+  'nav.redeem':['Redeem','Canjear','Resgatar','Activer','Einlösen','Riscatta','Tukarkan','引き換え','兑换','استرداد','रिडीम करें','사용하기','Активировать','Kullan','Đổi mã','แลกรับ'],
+  'nav.account':['Account','Cuenta','Conta','Compte','Konto','Account','Akun','アカウント','账户','الحساب','खाता','계정','Аккаунт','Hesap','Tài khoản','บัญชี'],
+  'nav.login':['Login with Discord','Iniciar sesión con Discord','Entrar com Discord','Se connecter avec Discord','Mit Discord anmelden','Accedi con Discord','Masuk dengan Discord','Discordでログイン','使用 Discord 登录','تسجيل الدخول عبر Discord','Discord से लॉगिन करें','Discord로 로그인','Войти через Discord','Discord ile giriş yap','Đăng nhập bằng Discord','เข้าสู่ระบบด้วย Discord'],
+  'profile.tag':['K · Account center','K · Centro de cuenta','K · Central da conta','K · Centre du compte','K · Kontozentrale','K · Centro account','K · Pusat akun','K · アカウントセンター','K · 账户中心','K · مركز الحساب','K · खाता केंद्र','K · 계정 센터','K · Центр аккаунта','K · Hesap merkezi','K · Trung tâm tài khoản','K · ศูนย์บัญชี'],
+  'profile.title':['Profile','Perfil','Perfil','Profil','Profil','Profilo','Profil','プロフィール','个人资料','الملف الشخصي','प्रोफ़ाइल','프로필','Профиль','Profil','Hồ sơ','โปรไฟล์'],
+  'profile.intro':['Manage your account, plan, and Kyperum connections from one place.','Administra tu cuenta, tu plan y las conexiones de Kyperum desde un solo lugar.','Gerencie sua conta, plano e conexões do Kyperum em um só lugar.','Gérez votre compte, votre offre et vos connexions Kyperum au même endroit.','Verwalte dein Konto, deinen Tarif und deine Kyperum-Verbindungen an einem Ort.','Gestisci account, piano e connessioni Kyperum da un unico posto.','Kelola akun, paket, dan koneksi Kyperum dari satu tempat.','アカウント、プラン、Kyperumとの接続をまとめて管理できます。','在一个地方管理你的账户、套餐和 Kyperum 连接。','أدِر حسابك وخطتك واتصالات Kyperum من مكان واحد.','अपना खाता, योजना और Kyperum कनेक्शन एक ही जगह प्रबंधित करें।','계정, 요금제 및 Kyperum 연결을 한곳에서 관리하세요.','Управляйте аккаунтом, тарифом и подключениями Kyperum в одном месте.','Hesabınızı, planınızı ve Kyperum bağlantılarınızı tek yerden yönetin.','Quản lý tài khoản, gói dịch vụ và kết nối Kyperum tại một nơi.','จัดการบัญชี แพ็กเกจ และการเชื่อมต่อ Kyperum ได้ในที่เดียว'],
+  'profile.currentPlan':['Current plan','Plan actual','Plano atual','Offre actuelle','Aktueller Tarif','Piano attuale','Paket saat ini','現在のプラン','当前套餐','الخطة الحالية','वर्तमान योजना','현재 요금제','Текущий тариф','Mevcut plan','Gói hiện tại','แพ็กเกจปัจจุบัน'],
+  'profile.planHelp':['Your level controls the limits of scripts, panels, and OBF.','Tu nivel controla los límites de scripts, paneles y OBF.','Seu nível define os limites de scripts, painéis e OBF.','Votre niveau définit les limites de scripts, panneaux et OBF.','Dein Tarif bestimmt die Limits für Skripte, Panels und OBF.','Il tuo livello determina i limiti di script, pannelli e OBF.','Level Anda menentukan batas skrip, panel, dan OBF.','プランによってスクリプト、パネル、OBFの上限が決まります。','你的等级决定脚本、面板和 OBF 的使用上限。','تحدد فئتك حدود السكربتات واللوحات وOBF.','आपका स्तर स्क्रिप्ट, पैनल और OBF की सीमाएँ तय करता है।','등급에 따라 스크립트, 패널 및 OBF 한도가 달라집니다.','Ваш тариф определяет лимиты скриптов, панелей и OBF.','Seviyeniz script, panel ve OBF sınırlarını belirler.','Cấp độ của bạn quyết định giới hạn script, bảng điều khiển và OBF.','ระดับของคุณกำหนดขีดจำกัดสคริปต์ แผงควบคุม และ OBF'],
+  'profile.viewPlans':['View plans','Ver planes','Ver planos','Voir les offres','Tarife ansehen','Vedi i piani','Lihat paket','プランを見る','查看套餐','عرض الخطط','योजनाएँ देखें','요금제 보기','Посмотреть тарифы','Planları gör','Xem các gói','ดูแพ็กเกจ'],
+  'profile.activeBot':['Active bot','Bot activo','Bot ativo','Bot actif','Aktiver Bot','Bot attivo','Bot aktif','稼働中のボット','运行中的机器人','البوت النشط','सक्रिय बॉट','활성 봇','Активный бот','Aktif bot','Bot đang hoạt động','บอตที่ใช้งาน'],
+  'profile.connected':['Connected to','Conectado a','Conectado a','Connecté à','Verbunden mit','Connesso a','Terhubung ke','接続先：','已连接到','متصل بـ','से जुड़ा है','연결된 서버:','Подключён к','Bağlı olduğu sunucu:','Đã kết nối với','เชื่อมต่อกับ'],
+  'profile.servers':['server(s).','servidor(es).','servidor(es).','serveur(s).','Server.','server.','server.','サーバー','个服务器','خادم/خوادم.','सर्वर।','서버','серверов.','sunucu.','máy chủ.','เซิร์ฟเวอร์'],
+  'profile.actions':['Quick actions','Acciones rápidas','Ações rápidas','Actions rapides','Schnellaktionen','Azioni rapide','Aksi cepat','クイック操作','快捷操作','إجراءات سريعة','त्वरित कार्रवाइयाँ','빠른 작업','Быстрые действия','Hızlı işlemler','Thao tác nhanh','การดำเนินการด่วน'],
+  'profile.session':['Session','Sesión','Sessão','Session','Sitzung','Sessione','Sesi','セッション','会话','الجلسة','सत्र','세션','Сеанс','Oturum','Phiên','เซสชัน'],
+  'profile.connectedAccount':['Connected account','Cuenta conectada','Conta conectada','Compte connecté','Konto verbunden','Account connesso','Akun terhubung','接続中のアカウント','已连接账户','الحساب متصل','खाता जुड़ा हुआ है','계정 연결됨','Аккаунт подключён','Hesap bağlı','Tài khoản đã kết nối','เชื่อมต่อบัญชีแล้ว'],
+  'profile.logout':['Log out','Cerrar sesión','Sair','Se déconnecter','Abmelden','Esci','Keluar','ログアウト','退出登录','تسجيل الخروج','लॉग आउट','로그아웃','Выйти','Çıkış yap','Đăng xuất','ออกจากระบบ'],
+  'profile.preferences':['Language & region','Idioma y región','Idioma e região','Langue et région','Sprache und Region','Lingua e regione','Bahasa & wilayah','言語と地域','语言和地区','اللغة والمنطقة','भाषा और क्षेत्र','언어 및 지역','Язык и регион','Dil ve bölge','Ngôn ngữ và khu vực','ภาษาและภูมิภาค'],
+  'profile.preferencesHelp':['Choose your interface language and country. Prices use the country currency and are approximate.','Elige el idioma de la interfaz y tu país. Los precios se muestran aproximadamente en la moneda local.','Escolha o idioma da interface e seu país. Os preços são aproximados na moeda local.','Choisissez la langue de l’interface et votre pays. Les prix en monnaie locale sont indicatifs.','Wähle Sprache und Land. Preise in Landeswährung sind Richtwerte.','Scegli la lingua e il paese. I prezzi nella valuta locale sono indicativi.','Pilih bahasa antarmuka dan negara. Harga mata uang lokal hanya perkiraan.','表示言語と国を選択してください。現地通貨の価格は目安です。','选择界面语言和国家。当地货币价格仅供参考。','اختر لغة الواجهة وبلدك. الأسعار بالعملة المحلية تقديرية.','इंटरफ़ेस भाषा और देश चुनें। स्थानीय मुद्रा में कीमतें अनुमानित हैं।','인터페이스 언어와 국가를 선택하세요. 현지 통화 가격은 예상 금액입니다.','Выберите язык интерфейса и страну. Цены в местной валюте ориентировочные.','Arayüz dilini ve ülkenizi seçin. Yerel para birimindeki fiyatlar tahminidir.','Chọn ngôn ngữ giao diện và quốc gia. Giá bằng tiền địa phương chỉ là ước tính.','เลือกภาษาและประเทศ ราคาในสกุลเงินท้องถิ่นเป็นราคาโดยประมาณ'],
+  'profile.language':['Language','Idioma','Idioma','Langue','Sprache','Lingua','Bahasa','言語','语言','اللغة','भाषा','언어','Язык','Dil','Ngôn ngữ','ภาษา'],
+  'profile.country':['Country','País','País','Pays','Land','Paese','Negara','国','国家/地区','البلد','देश','국가','Страна','Ülke','Quốc gia','ประเทศ'],
+  'profile.currency':['Currency','Moneda','Moeda','Devise','Währung','Valuta','Mata uang','通貨','货币','العملة','मुद्रा','통화','Валюта','Para birimi','Tiền tệ','สกุลเงิน'],
+  'profile.save':['Save preferences','Guardar preferencias','Salvar preferências','Enregistrer les préférences','Einstellungen speichern','Salva preferenze','Simpan preferensi','設定を保存','保存偏好设置','حفظ التفضيلات','प्राथमिकताएँ सहेजें','환경설정 저장','Сохранить настройки','Tercihleri kaydet','Lưu tùy chọn','บันทึกการตั้งค่า'],
+  'profile.saving':['Saving…','Guardando…','Salvando…','Enregistrement…','Wird gespeichert…','Salvataggio…','Menyimpan…','保存中…','正在保存…','جارٍ الحفظ…','सहेजा जा रहा है…','저장 중…','Сохранение…','Kaydediliyor…','Đang lưu…','กำลังบันทึก…'],
+  'profile.saved':['Preferences saved.','Preferencias guardadas.','Preferências salvas.','Préférences enregistrées.','Einstellungen gespeichert.','Preferenze salvate.','Preferensi tersimpan.','設定を保存しました。','偏好设置已保存。','تم حفظ التفضيلات.','प्राथमिकताएँ सहेजी गईं।','환경설정을 저장했습니다.','Настройки сохранены.','Tercihler kaydedildi.','Đã lưu tùy chọn.','บันทึกการตั้งค่าแล้ว'],
+  'profile.saveFailed':['Could not save preferences. Try again.','No se pudieron guardar las preferencias. Inténtalo de nuevo.','Não foi possível salvar. Tente novamente.','Impossible d’enregistrer. Réessayez.','Einstellungen konnten nicht gespeichert werden. Bitte erneut versuchen.','Impossibile salvare. Riprova.','Gagal menyimpan preferensi. Coba lagi.','設定を保存できませんでした。もう一度お試しください。','无法保存偏好设置，请重试。','تعذر حفظ التفضيلات. حاول مرة أخرى.','प्राथमिकताएँ सहेजी नहीं जा सकीं। फिर कोशिश करें।','환경설정을 저장하지 못했습니다. 다시 시도하세요.','Не удалось сохранить настройки. Попробуйте ещё раз.','Tercihler kaydedilemedi. Tekrar deneyin.','Không thể lưu tùy chọn. Hãy thử lại.','บันทึกการตั้งค่าไม่สำเร็จ โปรดลองอีกครั้ง'],
+  'profile.invalid':['Select an option from each searchable list.','Selecciona una opción de cada lista de búsqueda.','Selecione uma opção em cada lista.','Choisissez une option dans chaque liste.','Wähle jeweils einen Eintrag aus der Suchliste.','Seleziona un’opzione da ciascun elenco.','Pilih opsi dari setiap daftar pencarian.','各検索リストから項目を選択してください。','请从每个搜索列表中选择一项。','اختر خيارًا من كل قائمة بحث.','हर खोज सूची से एक विकल्प चुनें।','각 검색 목록에서 항목을 선택하세요.','Выберите вариант в каждом списке.','Her arama listesinden bir seçenek belirleyin.','Chọn một mục trong mỗi danh sách tìm kiếm.','เลือกตัวเลือกจากแต่ละรายการค้นหา'],
+  'pricing.title':['Pricing','Precios','Preços','Tarifs','Preise','Prezzi','Harga','料金','价格','الأسعار','मूल्य','가격','Цены','Fiyatlar','Bảng giá','ราคา'],
+  'pricing.intro':['Start free. Upgrade when you need more scripts and more control over who can use them.','Empieza gratis. Mejora tu plan cuando necesites más scripts y control sobre quién puede usarlos.','Comece grátis. Faça upgrade quando precisar de mais scripts e controle.','Commencez gratuitement. Passez à une offre supérieure selon vos besoins.','Starte kostenlos. Wechsle zu einem höheren Tarif, wenn du mehr brauchst.','Inizia gratis. Passa a un piano superiore quando ti servono più script e controllo.','Mulai gratis. Upgrade saat membutuhkan lebih banyak skrip dan kontrol.','無料で開始。必要に応じてプランをアップグレードできます。','免费开始。需要更多脚本和控制时再升级。','ابدأ مجانًا. قم بالترقية عند الحاجة إلى المزيد من السكربتات والتحكم.','मुफ़्त शुरू करें। अधिक स्क्रिप्ट और नियंत्रण के लिए अपग्रेड करें।','무료로 시작하고 더 많은 스크립트와 제어가 필요하면 업그레이드하세요.','Начните бесплатно. Повышайте тариф, когда понадобится больше скриптов и контроля.','Ücretsiz başlayın. Daha fazla script ve kontrol gerektiğinde yükseltin.','Bắt đầu miễn phí. Nâng cấp khi cần thêm script và quyền kiểm soát.','เริ่มใช้ฟรี อัปเกรดเมื่อจำเป็นต้องใช้สคริปต์และการควบคุมเพิ่มเติม'],
+  'pricing.currencyNote':['Local prices are estimates based on periodically updated exchange rates. Final price is confirmed by Kyperum staff.','Los precios locales son estimaciones según el tipo de cambio. El precio final lo confirma el equipo de Kyperum.','Os preços locais são estimativas com base no câmbio. O valor final é confirmado pela equipe Kyperum.','Les prix locaux sont estimatifs selon le taux de change. Le prix final est confirmé par l’équipe Kyperum.','Lokale Preise sind Schätzungen anhand des Wechselkurses. Der endgültige Preis wird vom Kyperum-Team bestätigt.','I prezzi locali sono stime basate sul cambio. Il prezzo finale è confermato dallo staff Kyperum.','Harga lokal adalah perkiraan berdasarkan kurs. Harga akhir dikonfirmasi staf Kyperum.','現地価格は為替レートに基づく目安です。最終価格はKyperumスタッフが確認します。','当地价格为汇率估算，最终价格由 Kyperum 管理员确认。','الأسعار المحلية تقديرية حسب سعر الصرف. يؤكد فريق Kyperum السعر النهائي.','स्थानीय कीमतें विनिमय दर पर आधारित अनुमान हैं। अंतिम कीमत Kyperum टीम तय करेगी।','현지 가격은 환율 기준 예상 금액입니다. 최종 가격은 Kyperum 운영진이 확인합니다.','Местные цены рассчитаны ориентировочно по курсу. Итоговую цену подтвердит команда Kyperum.','Yerel fiyatlar kura göre tahminidir. Kesin fiyatı Kyperum ekibi onaylar.','Giá địa phương là ước tính theo tỷ giá. Nhân viên Kyperum xác nhận giá cuối cùng.','ราคาท้องถิ่นเป็นค่าประมาณตามอัตราแลกเปลี่ยน ราคาสุดท้ายยืนยันโดยทีม Kyperum']
+};
+function kyperumText(key,language){var lang=language||window.KYPERUM_LOCALE?.language||'en';var idx=KYPERUM_I18N_LANGS.indexOf(lang);var row=KYPERUM_I18N[key];return row&&idx>=0&&row[idx]?row[idx]:(row?row[0]:key);}
+function applyKyperumTranslations(language){var lang=language||window.KYPERUM_LOCALE?.language||'en';document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.querySelectorAll('[data-i18n]').forEach(function(el){el.textContent=kyperumText(el.getAttribute('data-i18n'),lang);});document.querySelectorAll('[data-i18n-placeholder]').forEach(function(el){el.placeholder=kyperumText(el.getAttribute('data-i18n-placeholder'),lang);});}
+function initLocalizedPrices(){var prices=document.querySelectorAll('.localized-price');if(!prices.length)return;var locale=window.KYPERUM_LOCALE||{};var currency=locale.currency||'USD';var country=locale.country||'US';var formatLocale=(locale.language||'en')+'-'+country;fetch('/api/exchange-rates').then(function(r){return r.ok?r.json():Promise.reject(new Error('rates unavailable'));}).then(function(data){var rates=data.rates||{};prices.forEach(function(el){var amount;if(currency==='IDR'){amount=Number(el.getAttribute('data-price-idr'));}else{var rate=Number(rates[currency]);if(!Number.isFinite(rate)||rate<=0)return;amount=Number(el.getAttribute('data-price-usd'))*rate;}if(!Number.isFinite(amount))return;el.textContent=new Intl.NumberFormat(formatLocale,{style:'currency',currency:currency}).format(amount);});}).catch(function(){});}
+function initProfileLocalePicker(){var form=$('localePreferences');if(!form)return;var languageInput=$('localeLanguage');var countryInput=$('localeCountry');var languageList=$('localeLanguageOptions');var countryList=$('localeCountryOptions');var currencyLabel=$('localeCurrencyPreview');var status=$('localePreferenceStatus');var langMap=new Map();var countryMap=new Map();var options=window.KYPERUM_LOCALE_DATA||{};var langChoices=options.languages||[];var countryChoices=options.countries||[];var locale=window.KYPERUM_LOCALE||{language:'en',country:'US',currency:'USD'};function displayLanguage(code){var item=langChoices.find(function(x){return x[0]===code;});if(!item)return code;var display=item[1];return display+' ('+item[2]+') ['+code+']';}function renderOptions(){langMap.clear();countryMap.clear();languageList.replaceChildren();countryList.replaceChildren();var langNames=new Intl.DisplayNames([locale.language||'en'],{type:'language'});langChoices.forEach(function(item){var code=item[0];var label=displayLanguage(code);var name=langNames.of(code)||item[2]||code;langMap.set(label.toLocaleLowerCase(),code);langMap.set(code.toLowerCase(),code);langMap.set(name.toLocaleLowerCase(),code);var opt=document.createElement('option');opt.value=label;languageList.appendChild(opt);});var regions=new Intl.DisplayNames([locale.language||'en'],{type:'region'});var moneyNames=new Intl.DisplayNames([locale.language||'en'],{type:'currency'});countryChoices.forEach(function(item){var code=item[0];var currency=item[1]||'USD';var region=regions.of(code)||item[2]||code;var money=moneyNames.of(currency)||currency;var label=region+' — '+currency+' ('+money+') ['+code+']';countryMap.set(label.toLocaleLowerCase(),code);countryMap.set(code.toLowerCase(),code);countryMap.set(String(item[2]||'').toLocaleLowerCase(),code);var opt=document.createElement('option');opt.value=label;countryList.appendChild(opt);});}function resolve(input,map){return map.get(String(input.value||'').trim().toLocaleLowerCase())||null;}function currencyFor(code){var item=countryChoices.find(function(x){return x[0]===code;});return item?item[1]:'USD';}function updateCurrencyPreview(){var code=resolve(countryInput,countryMap)||locale.country||'US';var currency=currencyFor(code);var names=new Intl.DisplayNames([locale.language||'en'],{type:'currency'});currencyLabel.textContent=currency+' — '+(names.of(currency)||currency);}
+  renderOptions();languageInput.value=displayLanguage(locale.language||'en');var currentCountry=countryChoices.find(function(x){return x[0]===(locale.country||'US');});if(currentCountry){var regions=new Intl.DisplayNames([locale.language||'en'],{type:'region'});var names=new Intl.DisplayNames([locale.language||'en'],{type:'currency'});countryInput.value=(regions.of(currentCountry[0])||currentCountry[2])+' — '+currentCountry[1]+' ('+(names.of(currentCountry[1])||currentCountry[1])+') ['+currentCountry[0]+']';}updateCurrencyPreview();languageInput.addEventListener('change',function(){var code=resolve(languageInput,langMap);if(!code)return;var countryCode=resolve(countryInput,countryMap)||locale.country||'US';locale.language=code;window.KYPERUM_LOCALE.language=code;renderOptions();languageInput.value=displayLanguage(code);var country=countryChoices.find(function(x){return x[0]===countryCode;});if(country){var r=new Intl.DisplayNames([code],{type:'region'});var n=new Intl.DisplayNames([code],{type:'currency'});countryInput.value=(r.of(country[0])||country[2])+' — '+country[1]+' ('+(n.of(country[1])||country[1])+') ['+country[0]+']';}applyKyperumTranslations(code);updateCurrencyPreview();});countryInput.addEventListener('change',updateCurrencyPreview);countryInput.addEventListener('input',updateCurrencyPreview);form.addEventListener('submit',function(event){event.preventDefault();saveLocalePreferences();});window.saveLocalePreferences=async function(){var language=resolve(languageInput,langMap);var country=resolve(countryInput,countryMap);if(!language||!country){status.textContent=kyperumText('profile.invalid',locale.language);status.dataset.type='error';return;}var button=$('saveLocalePreferences');button.disabled=true;button.textContent=kyperumText('profile.saving',language);status.textContent='';try{var response=await fetch('/api/preferences/locale',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:language,country:country})});if(!response.ok)throw new Error('save failed');var saved=await response.json();window.KYPERUM_LOCALE={language:saved.language,country:saved.country,currency:saved.currency};applyKyperumTranslations(saved.language);status.textContent=kyperumText('profile.saved',saved.language);status.dataset.type='success';setTimeout(function(){location.reload();},700);}catch(e){status.textContent=kyperumText('profile.saveFailed',language);status.dataset.type='error';button.disabled=false;button.textContent=kyperumText('profile.save',language);}};}
+applyKyperumTranslations();initLocalizedPrices();initProfileLocalePicker();
 `;
 
 function page({ req, title, active, body, script, bare }) {
@@ -1974,14 +2074,18 @@ function page({ req, title, active, body, script, bare }) {
   const currentPlan = user ? getUserPlan(user.id) : null;
   const prem = currentPlan !== null;
   const planBadge = currentPlan === "ultra" ? "Premium Plus" : currentPlan === "premium" ? "Premium" : "Free";
-  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
+  const localeLanguage = isSupportedUiLanguage(user?.preferredLanguage) ? user.preferredLanguage : "en";
+  const localeCountry = normalizeCountryCode(user?.preferredCountry);
+  const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
+  const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", redeem: "nav.redeem", profile: "nav.account" };
+  const link = (href, label, key) => `<a href="${href}" data-i18n="${navTranslations[key] || ""}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
        <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>`
-    : `<a class="btn btn-gold btn-sm" href="/login">Login with Discord</a>`;
+    : `<a class="btn btn-gold btn-sm" href="/login" data-i18n="nav.login">Login with Discord</a>`;
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(locale.language)}" dir="${locale.language === "ar" ? "rtl" : "ltr"}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -2010,23 +2114,24 @@ ${FONTS}
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><img class="footer-mark" src="/kyperum-logo.jpg" alt=""> Kyperum — Lua script protection</span>
-  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
+  <nav><a href="/pricing" data-i18n="nav.plans">Pricing</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
-<script>${SHARED_JS}${script || ""}</script>
+<script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${script || ""}</script>
 </body>
 </html>`;
 }
 
 function planCards(currentUser) {
   const plan = currentUser ? getUserPlan(currentUser.id) : null;
+  const prices = pricingLabels();
   const freeBtn = currentUser
     ? `<a class="btn btn-ghost btn-block" href="/dashboard">Open dashboard</a>`
     : `<a class="btn btn-ghost btn-block" href="/login">Start free</a>`;
   const premBtn = plan
     ? `<a class="btn btn-gold btn-block" href="/redeem">Extend / upgrade key</a>`
     : `<a class="btn btn-gold btn-block" href="/redeem">Redeem a key</a>`;
-  const discountNotice = pricingLabels().discount.active
-    ? `<div class="alert gold" style="grid-column:1/-1;margin:0 0 2px">🏷️ Descuento activo del <b>${pricingLabels().discount.percent}%</b> hasta <b>${escapeHtml(pricingLabels().discount.endsAt)}</b></div>`
+  const discountNotice = prices.discount.active
+    ? `<div class="alert gold" style="grid-column:1/-1;margin:0 0 2px">🏷️ Descuento activo del <b>${prices.discount.percent}%</b> hasta <b>${escapeHtml(prices.discount.endsAt)}</b></div>`
     : "";
   return `
 <div class="plans" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">${discountNotice}
@@ -2048,7 +2153,7 @@ function planCards(currentUser) {
   </div>
   <div class="plan prem">
     <h3>Premium <span class="badge prem">K</span></h3>
-    <div class="price">${pricingLabels().premiumIdr} <small>/ ${pricingLabels().premiumUsd}</small></div>
+    <div class="price"><span class="localized-price" data-price-idr="${prices.premiumIdrAmount}" data-price-usd="${prices.premiumUsdAmount}">${prices.premiumIdr} / ${prices.premiumUsd}</span></div>
     <div class="note">More slots and full seller tools.</div>
     <ul>
       <li><b>Everything in Free</b></li>
@@ -2062,7 +2167,7 @@ function planCards(currentUser) {
   </div>
   <div class="plan prem" style="border-color:rgba(57,232,121,.55);box-shadow:0 0 0 1px rgba(57,232,121,.25)">
     <h3>Premium Plus <span class="badge prem" style="background:linear-gradient(135deg,#4ade80,#16a34a)">⚡</span></h3>
-    <div class="price">${pricingLabels().ultraIdr} <small>/ ${pricingLabels().ultraUsd}</small></div>
+    <div class="price"><span class="localized-price" data-price-idr="${prices.ultraIdrAmount}" data-price-usd="${prices.ultraUsdAmount}">${prices.ultraIdr} / ${prices.ultraUsd}</span></div>
     <div class="note">Unlimited everything — scripts, panels, OBF.</div>
     <ul>
       <li><b>Everything in Premium</b></li>
@@ -2185,6 +2290,34 @@ app.post("/api/select-bot", async (req, res) => {
     console.error("Failed to persist selected_bot:", e.message);
   }
   res.json({ ok: true, selectedBot: "1" });
+});
+
+// ==================== LOCALE PREFERENCES / EXCHANGE RATES ====================
+app.post("/api/preferences/locale", async (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user) return res.status(401).json({ error: "Not logged in" });
+  const language = String(req.body?.language || "").toLowerCase();
+  const country = String(req.body?.country || "").toUpperCase();
+  if (!isSupportedUiLanguage(language)) return res.status(400).json({ error: "Choose a supported language." });
+  if (!Object.prototype.hasOwnProperty.call(COUNTRY_CURRENCIES, country)) return res.status(400).json({ error: "Choose a valid country." });
+  try {
+    await pool.query(
+      `UPDATE users SET preferred_language = $2, preferred_country = $3, updated_at = NOW() WHERE discord_id = $1`,
+      [String(user.id), language, country]
+    );
+    user.preferredLanguage = language;
+    user.preferredCountry = country;
+    return res.json({ ok: true, language, country, currency: getCountryCurrency(country) });
+  } catch (err) {
+    console.error("Failed to save locale preferences:", err.message);
+    return res.status(500).json({ error: "Could not save preferences." });
+  }
+});
+
+app.get("/api/exchange-rates", async (req, res) => {
+  const data = await getUsdExchangeRates();
+  res.set("Cache-Control", "public, max-age=3600");
+  res.json({ base: "USD", rates: data.rates, updatedAt: data.updatedAt, approximate: data.approximate });
 });
 
 // ==================== API WHOAMI (debug) ====================
@@ -3687,20 +3820,22 @@ app.get("/", (req, res) => {
 
 app.get("/pricing", (req, res) => {
   const user = req.session && req.session.user;
+  const currentPrices = pricingLabels();
   const body = `
 <main class="wrap">
   <div class="page-head">
-    <h1>Pricing</h1>
-    <p>Start free. Upgrade when you need more scripts and more control over who can use them.</p>
+    <h1 data-i18n="pricing.title">Pricing</h1>
+    <p data-i18n="pricing.intro">Start free. Upgrade when you need more scripts and more control over who can use them.</p>
   </div>
   ${planCards(user)}
+  <p style="margin:12px 0 24px;color:var(--mute);font-size:12px" data-i18n="pricing.currencyNote">Local prices are estimates based on periodically updated exchange rates. Final price is confirmed by Kyperum staff.</p>
 
   <div class="buy">
     <div class="box">
       <h3>How to get Premium</h3>
       <ol>
         <li>Join the <b>Kyperum Discord</b> server.</li>
-        <li>Open a <b>ticket</b> and tell staff you want <b>Premium</b> (${pricingLabels().premiumIdr} / ${pricingLabels().premiumUsd}) or <b>Premium Plus</b> (${pricingLabels().ultraIdr} / ${pricingLabels().ultraUsd}).</li>
+        <li>Open a <b>ticket</b> and tell staff you want <b>Premium</b> (<span class="localized-price" data-price-idr="${currentPrices.premiumIdrAmount}" data-price-usd="${currentPrices.premiumUsdAmount}">${currentPrices.premiumIdr} / ${currentPrices.premiumUsd}</span>) or <b>Premium Plus</b> (<span class="localized-price" data-price-idr="${currentPrices.ultraIdrAmount}" data-price-usd="${currentPrices.ultraUsdAmount}">${currentPrices.ultraIdr} / ${currentPrices.ultraUsd}</span>).</li>
         <li>Pay with the method staff gives you (QRIS, PayPal, etc.).</li>
         <li>Staff sends you a <b>Premium key</b>.</li>
         <li>Log in here and enter it on the <a href="/redeem" style="color:var(--gold)">Redeem</a> page. Premium turns on instantly.</li>
@@ -3772,6 +3907,7 @@ app.get("/profile", requireAuth, (req, res) => {
   const user = req.session.user;
   const userId = String(user.id);
   const premium = isPremium(userId);
+  const currentCountry = normalizeCountryCode(user.preferredCountry);
   const entry = readPremium()[userId];
   const sid = String(req.session.selectedBot || "1");
   const catalog = getBotCatalog();
@@ -3785,9 +3921,9 @@ app.get("/profile", requireAuth, (req, res) => {
   const body = `
 <main class="wrap" style="padding-bottom:60px">
   <div class="page-head">
-    <span class="badge prem">K · Account center</span>
-    <h1>Perfil</h1>
-    <p>Administra tu cuenta, tu plan y las conexiones de Kyperum desde un solo lugar.</p>
+    <span class="badge prem" data-i18n="profile.tag">K · Account center</span>
+    <h1 data-i18n="profile.title">Perfil</h1>
+    <p data-i18n="profile.intro">Administra tu cuenta, tu plan y las conexiones de Kyperum desde un solo lugar.</p>
   </div>
   <section class="profile-grid">
     <div class="profile-card profile-identity">
@@ -3795,10 +3931,21 @@ app.get("/profile", requireAuth, (req, res) => {
       <div><h2>${escapeHtml(user.username)}</h2><p class="mono">Discord ID · ${escapeHtml(user.id)}</p></div>
       <span class="badge ${premium ? "prem" : "free"}">${escapeHtml(planLabel(userId))}</span>
     </div>
-    <div class="profile-card"><span class="profile-label">Plan actual</span><strong>${escapeHtml(planText)}</strong><p>Tu nivel controla los límites de scripts, paneles y OBF.</p><a class="btn btn-gold btn-sm" href="/pricing">Ver Pricing</a></div>
-    <div class="profile-card"><span class="profile-label">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p>Conectado a ${getBotServerCount(sid)} servidor${getBotServerCount(sid) === 1 ? "" : "es"}.</p><span class="badge free">Single bot</span></div>
-    <div class="profile-card profile-actions"><span class="profile-label">Acciones rápidas</span><div class="quick-links"><a href="/dashboard">Script Dashboard</a><a href="/obf">Protect Script</a><a href="/redeem">Redeem Key</a></div></div>
-    <div class="profile-card profile-actions profile-session"><span class="profile-label">Sesión</span><strong>Cuenta conectada</strong><p>Cierra la sesión de Kyperum en este dispositivo.</p><a class="btn btn-ghost btn-sm" href="/logout">Cerrar sesión</a></div>
+    <div class="profile-card"><span class="profile-label" data-i18n="profile.currentPlan">Plan actual</span><strong>${escapeHtml(planText)}</strong><p data-i18n="profile.planHelp">Tu nivel controla los límites de scripts, paneles y OBF.</p><a class="btn btn-gold btn-sm" href="/pricing" data-i18n="profile.viewPlans">Ver Pricing</a></div>
+    <div class="profile-card"><span class="profile-label" data-i18n="profile.activeBot">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p><span data-i18n="profile.connected">Conectado a</span> ${getBotServerCount(sid)} <span data-i18n="profile.servers">servidor(es).</span></p><span class="badge free">Single bot</span></div>
+    <div class="profile-card profile-actions"><span class="profile-label" data-i18n="profile.actions">Acciones rápidas</span><div class="quick-links"><a href="/dashboard" data-i18n="nav.dashboard">Script Dashboard</a><a href="/obf" data-i18n="nav.obf">Protect Script</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a></div></div>
+    <div class="profile-card profile-actions">
+      <span class="profile-label" data-i18n="profile.preferences">Idioma y región</span>
+      <p data-i18n="profile.preferencesHelp">Elige el idioma de la interfaz y tu país. Los precios se muestran aproximadamente en la moneda local.</p>
+      <form id="localePreferences" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:15px">
+        <div><label for="localeLanguage" class="profile-label" data-i18n="profile.language">Idioma</label><input id="localeLanguage" list="localeLanguageOptions" autocomplete="off" data-i18n-placeholder="profile.language" placeholder="Idioma" style="width:100%;margin-top:7px"><datalist id="localeLanguageOptions"></datalist></div>
+        <div><label for="localeCountry" class="profile-label" data-i18n="profile.country">País</label><input id="localeCountry" list="localeCountryOptions" autocomplete="off" data-i18n-placeholder="profile.country" placeholder="País" style="width:100%;margin-top:7px"><datalist id="localeCountryOptions"></datalist></div>
+        <div><span class="profile-label" data-i18n="profile.currency">Moneda</span><strong id="localeCurrencyPreview" style="font-size:15px;margin-top:10px">${getCountryCurrency(currentCountry)}</strong></div>
+        <div style="display:flex;align-items:end"><button id="saveLocalePreferences" class="btn btn-gold btn-sm" type="submit" style="width:100%" data-i18n="profile.save">Guardar preferencias</button></div>
+        <p id="localePreferenceStatus" role="status" aria-live="polite" style="grid-column:1/-1;margin:0"></p>
+      </form>
+    </div>
+    <div class="profile-card profile-actions profile-session"><span class="profile-label" data-i18n="profile.session">Sesión</span><strong data-i18n="profile.connectedAccount">Cuenta conectada</strong><p>Cierra la sesión de Kyperum en este dispositivo.</p><a class="btn btn-ghost btn-sm" href="/logout" data-i18n="profile.logout">Cerrar sesión</a></div>
     ${ownerControls}
   </section>
 </main>`;
