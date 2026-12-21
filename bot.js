@@ -51,7 +51,7 @@ if (missing.length > 0) {
 CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log("🚀 Starting the Kyperum Discord bot...");
 
-// Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
+// Owner ID para operaciones administrativas internas
 const OWNER_ID = "1583985367835480278";
 
 const DATA_DIR = path.join(__dirname, "data");
@@ -288,7 +288,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `The command \`/${commandName}\` is only available for **Kyperum Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
-      `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+      `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
       `• 🎮 \`/freemode\` — enable free mode on your scripts\n` +
       `• 🚫 \`/blacklistrole\` — blacklist roles\n` +
       `• 🔓 \`/unblacklist role\` — unblacklist roles\n` +
@@ -631,7 +631,7 @@ async function updateGuildsList(client, botConfig = null) {
   }
 }
 
-// ==================== EXTRAS (/keypremium + /whitelist dropdown) ====================
+// ==================== EXTRAS (/whitelist dropdown) ====================
 const createExtras = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
@@ -640,30 +640,7 @@ const createExtras = function createExtras(ctx) {
     generateKey, parseDuration, formatDuration, describeAxiosError
   } = ctx;
 
-  const commands = [
-    new SlashCommandBuilder()
-      .setName("keypremium")
-      .setDescription("[ADMIN ONLY] Create Premium or Ultra Premium key(s)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-      .addStringOption(o =>
-        o.setName("plan")
-          .setDescription("Which plan key to create")
-          .setRequired(true)
-          .addChoices(
-            { name: "Premium (Rp 20k / $2)", value: "premium" },
-            { name: "Ultra Premium (Rp 50k / $5) — unlimited", value: "ultra" },
-          ))
-      .addStringOption(o =>
-        o.setName("duration")
-          .setDescription("Duration, e.g. 7d, 30d, 12h, 1y, lifetime")
-          .setRequired(true))
-      .addIntegerOption(o =>
-        o.setName("amount")
-          .setDescription("Number of keys (1-20, default 1)")
-          .setMinValue(1).setMaxValue(20)
-          .setRequired(false))
-      .toJSON()
-  ];
+  const commands = [];
 
   function parsePremiumDuration(input) {
     const s = String(input).trim().toLowerCase();
@@ -708,7 +685,7 @@ const createExtras = function createExtras(ctx) {
     // Script MUST have a panel set up
     const panelInfo = findPanelForScript(scriptId);
     if (!panelInfo || !panelInfo.channelId) {
-      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/setuppanel\` for this script first before whitelisting.`;
+      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/panel\` for this script first before whitelisting.`;
     }
 
     const keys = readKeys();
@@ -794,55 +771,6 @@ const createExtras = function createExtras(ctx) {
   // ==================== HANDLER ====================
   async function handle(interaction) {
     try {
-      // ---------- /keypremium ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
-        // Only the admin user id from server.js (OWNER_ID)
-        if (String(interaction.user.id) !== String(OWNER_ID)) {
-          await interaction.reply({ content: "❌ This command is restricted to the Kyperum admin only.", ephemeral: true }).catch(() => {});
-          return true;
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-
-        const plan = String(interaction.options.getString("plan") || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
-        const parsed = parsePremiumDuration(interaction.options.getString("duration"));
-        if (!parsed) {
-          await interaction.editReply({
-            content: "❌ Invalid duration. Examples: `7d`, `30d`, `12h`, `1w`, `1y`, `lifetime`.\nA plain number is read as days."
-          }).catch(() => {});
-          return true;
-        }
-        const amount = interaction.options.getInteger("amount") || 1;
-
-        let data;
-        try {
-          const res = await axios.post(`${CONFIG.apiBase}/api/premiumkey/create`,
-            { durationMs: parsed.ms, amount, createdBy: interaction.user.id, plan },
-            { headers: internalHeaders, timeout: 8000 });
-          data = res.data;
-        } catch (err) {
-          console.error(`❌ keypremium failed: ${describeAxiosError(err)}`);
-          await interaction.editReply({ content: "❌ Failed to create key(s). Check that the web server is online and API_SECRET matches." }).catch(() => {});
-          return true;
-        }
-
-        const planTitle = plan === "ultra" ? "⚡ Ultra Premium" : "👑 Premium";
-        const embed = new EmbedBuilder()
-          .setTitle(`${planTitle} Key(s) Created`)
-          .setColor(0x22C55E)
-          .setDescription(data.keys.map(k => "`" + k + "`").join("\n"))
-          .addFields(
-            { name: "📦 Plan", value: plan === "ultra" ? "Ultra Premium (unlimited)" : "Premium", inline: true },
-            { name: "⏱️ Duration", value: parsed.label, inline: true },
-            { name: "🔑 Amount", value: String(data.keys.length), inline: true },
-            { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
-          )
-          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
-          .setTimestamp();
-
-        await interaction.editReply({ embeds: [embed] }).catch(() => {});
-        return true;
-      }
-
       // ---------- /whitelist ----------
       if (interaction.isChatInputCommand() && interaction.commandName === "whitelist") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
@@ -891,7 +819,7 @@ const createExtras = function createExtras(ctx) {
 
         if (candidates.length === 0) {
           await interaction.editReply({
-            content: "❌ No scripts with a panel found.\nUpload a script on the website, then run `/setuppanel` for it before using `/whitelist`."
+            content: "❌ No scripts with a panel found.\nUpload a script on the website, then run `/panel` for it before using `/whitelist`."
           }).catch(() => {});
           return true;
         }
@@ -937,7 +865,7 @@ const createExtras = function createExtras(ctx) {
 
         if (!scriptHasPanel(scriptId)) {
           await interaction.editReply({
-            content: "❌ That script has no panel. Run `/setuppanel` for it first.",
+            content: "❌ That script has no panel. Run `/panel` for it first.",
             components: []
           }).catch(() => {});
           return true;
@@ -979,7 +907,7 @@ const extras = createExtras({
 
 const commands = [
   new SlashCommandBuilder()
-    .setName("setuppanel")
+    .setName("panel")
     .setDescription("Setup panel embed with script selection (Free: 3 · Premium: 10 · Ultra: unlimited)")
     .addStringOption(o => o.setName("title").setDescription("Title").setRequired(true))
     .addStringOption(o => o.setName("description").setDescription("Description").setRequired(true)),
@@ -991,16 +919,20 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
-    .setName("setbuyerrole")
+    .setName("rolebuyer")
     .setDescription("Set buyer role for specific script")
     .addRoleOption(o => o.setName("role").setDescription("Role").setRequired(true))
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
-    .setName("genkey")
-    .setDescription("Generate key")
-    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
-    .addIntegerOption(o => o.setName("amount").setDescription("Number of keys").setRequired(false)),
+    .setName("generate")
+    .setDescription("Generate keys")
+    .addSubcommand(sub =>
+      sub.setName("key")
+        .setDescription("Generate key(s) for a script")
+        .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
+        .addIntegerOption(o => o.setName("amount").setDescription("Number of keys").setRequired(false))
+    ),
 
   new SlashCommandBuilder()
     .setName("whitelist")
@@ -1072,32 +1004,6 @@ const commands = [
   new SlashCommandBuilder()
     .setName("premiuminfo")
     .setDescription("View premium info, price, and how to buy"),
-
-  new SlashCommandBuilder()
-    .setName("premiumwhitelist")
-    .setDescription("[OWNER ONLY] Grant or revoke Premium access for a user")
-    .addSubcommand(sub =>
-      sub.setName("add")
-        .setDescription("Grant Premium access to a user")
-        .addUserOption(o => o.setName("user").setDescription("User to grant Premium").setRequired(true))
-        .addStringOption(o => o.setName("duration")
-          .setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)")
-          .setRequired(true))
-    )
-    .addSubcommand(sub =>
-      sub.setName("remove")
-        .setDescription("Revoke Premium access from a user")
-        .addUserOption(o => o.setName("user").setDescription("User to revoke Premium").setRequired(true))
-    )
-    .addSubcommand(sub =>
-      sub.setName("list")
-        .setDescription("List all Premium users")
-    )
-    .addSubcommand(sub =>
-      sub.setName("check")
-        .setDescription("Check Premium status of a user")
-        .addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))
-    ),
 
   new SlashCommandBuilder()
     .setName("clearcache")
@@ -1471,7 +1377,7 @@ async function handleInteraction(interaction) {
           if (!access) return interaction.editReply({ content: "❌ You don't have access to this script." }).catch(() => {});
           loader = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         }
-        return interaction.editReply({ content: `📱 **Mobile script**\n\n${loader}` }).catch(() => {});
+        return interaction.editReply({ content: loader }).catch(() => {});
       } catch (e) { return interaction.editReply({ content: "❌ Failed to get script." }).catch(() => {}); }
     }
     if (interaction.isButton()) {
@@ -1896,7 +1802,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setuppanel_select") {
+      if (interaction.customId === "panel_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
@@ -1925,7 +1831,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "setbuyerrole_select") {
+      if (interaction.customId === "rolebuyer_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
@@ -1962,7 +1868,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId.startsWith("genkey_select:")) {
+      if (interaction.customId.startsWith("generatekey_select:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const parts = interaction.customId.split(":");
@@ -2010,183 +1916,6 @@ async function handleInteraction(interaction) {
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
 
-      if (commandName === "premiumwhitelist") {
-        if (interaction.user.id !== OWNER_ID) {
-          return interaction.reply({
-            content: "❌ This command is restricted to the bot owner only.",
-            ephemeral: true
-          }).catch(() => {});
-        }
-
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        const sub = interaction.options.getSubcommand();
-
-        try {
-          if (sub === "add") {
-            const targetUser = interaction.options.getUser("user");
-            const durationInput = interaction.options.getString("duration").trim().toLowerCase();
-
-            let expiry = null;
-            let durationLabel = "Lifetime";
-
-            if (durationInput !== "lifetime" && durationInput !== "forever" && durationInput !== "0") {
-              const yearMatch = durationInput.match(/^(\d+)\s*y$/);
-              if (yearMatch) {
-                const years = parseInt(yearMatch[1]);
-                expiry = new Date(Date.now() + years * 365 * 86400000).toISOString();
-                durationLabel = `${years} year(s)`;
-              } else {
-                const ms = parseDuration(durationInput);
-                if (!ms) {
-                  return interaction.editReply({
-                    content: "❌ Invalid duration format. Use `7d`, `30d`, `1y`, `12h`, or `lifetime`.\n\nSupported units: `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `y` (years)."
-                  }).catch(() => {});
-                }
-                expiry = new Date(Date.now() + ms).toISOString();
-                durationLabel = formatDuration(ms);
-              }
-            }
-
-            const premium = readPremium();
-            const isNew = !premium[String(targetUser.id)];
-            premium[String(targetUser.id)] = {
-              expiry,
-              since: premium[String(targetUser.id)]?.since || new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-              grantedBy: interaction.user.id
-            };
-            writePremium(premium);
-
-            try {
-              await axios.post(`${CONFIG.apiBase}/api/premium/set`, {
-                userId: targetUser.id,
-                expiry
-              }, { headers: internalHeaders, timeout: 8000 });
-            } catch (err) {
-              console.error(`⚠️ Failed to sync premium to server: ${describeAxiosError(err)}`);
-            }
-
-            const embed = new EmbedBuilder()
-              .setTitle("👑 Premium Granted")
-              .setDescription(`<@${targetUser.id}> has been granted **Kyperum Premium**!`)
-              .setColor(0x22C55E)
-              .addFields(
-                { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
-                { name: "🆔 ID", value: targetUser.id, inline: true },
-                { name: "⏱️ Duration", value: durationLabel, inline: true },
-                { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
-                { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
-              )
-              .setFooter({ text: "Kyperum" })
-              .setTimestamp();
-
-            return interaction.editReply({ embeds: [embed] }).catch(() => {});
-          }
-
-          if (sub === "remove") {
-            const targetUser = interaction.options.getUser("user");
-            const premium = readPremium();
-
-            if (!premium[String(targetUser.id)]) {
-              return interaction.editReply({
-                content: `❌ <@${targetUser.id}> is not a Premium user.`
-              }).catch(() => {});
-            }
-
-            delete premium[String(targetUser.id)];
-            writePremium(premium);
-
-            try {
-              await axios.post(`${CONFIG.apiBase}/api/premium/set`, {
-                userId: targetUser.id,
-                remove: true
-              }, { headers: internalHeaders, timeout: 8000 });
-            } catch (err) {
-              console.error(`⚠️ Failed to sync premium removal: ${describeAxiosError(err)}`);
-            }
-
-            const embed = new EmbedBuilder()
-              .setTitle("🚫 Premium Revoked")
-              .setDescription(`<@${targetUser.id}>'s Premium access has been **removed**.`)
-              .setColor(0xFF4D4D)
-              .setTimestamp();
-
-            return interaction.editReply({ embeds: [embed] }).catch(() => {});
-          }
-
-          if (sub === "list") {
-            const premium = readPremium();
-            const entries = Object.entries(premium);
-
-            if (entries.length === 0) {
-              return interaction.editReply({ content: "📭 No Premium users yet." }).catch(() => {});
-            }
-
-            let list = "👑 **PREMIUM USERS**\n\n";
-            let activeCount = 0;
-            let expiredCount = 0;
-
-            const sorted = entries.sort((a, b) => {
-              const aE = a[1].expiry ? new Date(a[1].expiry).getTime() : Infinity;
-              const bE = b[1].expiry ? new Date(b[1].expiry).getTime() : Infinity;
-              return aE - bE;
-            });
-
-            for (const [userId, data] of sorted.slice(0, 25)) {
-              const isExpired = data.expiry && new Date(data.expiry) < new Date();
-              if (isExpired) expiredCount++; else activeCount++;
-
-              const statusIcon = isExpired ? "❌" : "✅";
-              const expiryText = data.expiry
-                ? (isExpired ? `Expired ${new Date(data.expiry).toLocaleDateString()}` : `Until ${new Date(data.expiry).toLocaleDateString()}`)
-                : "♾️ Lifetime";
-
-              list += `${statusIcon} <@${userId}>\n`;
-              list += `   └ \`${userId}\` • ${expiryText}\n\n`;
-            }
-
-            list += `📊 **Total**: ${entries.length} | ✅ Active: ${activeCount} | ❌ Expired: ${expiredCount}`;
-            if (entries.length > 25) list += `\n\n_Showing first 25 entries_`;
-            if (list.length > 2000) list = list.slice(0, 1990) + "\n...";
-
-            return interaction.editReply({ content: list }).catch(() => {});
-          }
-
-          if (sub === "check") {
-            const targetUser = interaction.options.getUser("user");
-            const premium = readPremium();
-            const entry = premium[String(targetUser.id)];
-
-            if (!entry) {
-              return interaction.editReply({
-                content: `🆓 <@${targetUser.id}> is **not** a Premium user.`
-              }).catch(() => {});
-            }
-
-            const isExpired = entry.expiry && new Date(entry.expiry) < new Date();
-
-            const embed = new EmbedBuilder()
-              .setTitle("👑 Premium Status")
-              .setColor(0x22C55E)
-              .addFields(
-                { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
-                { name: "🆔 ID", value: targetUser.id, inline: true },
-                { name: "📊 Status", value: isExpired ? "❌ Expired" : "✅ Active", inline: true },
-                { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
-                { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
-              )
-              .setFooter({ text: "Kyperum" })
-              .setTimestamp();
-
-            return interaction.editReply({ embeds: [embed] }).catch(() => {});
-          }
-
-        } catch (err) {
-          console.error("❌ premiumwhitelist error:", err);
-          return interaction.editReply({ content: "❌ Failed to process command." }).catch(() => {});
-        }
-      }
-
       if (commandName === "premiuminfo") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         const premium = await checkPremium(interaction.user.id);
@@ -2199,7 +1928,7 @@ async function handleInteraction(interaction) {
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
             `**Unlock Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
-            `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+            `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
             `• 🎮 \`/freemode\` — Enable free mode on your scripts\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
@@ -2292,7 +2021,7 @@ async function handleInteraction(interaction) {
         }).catch(() => {});
       }
 
-      if (commandName === "setbuyerrole") {
+      if (commandName === "rolebuyer") {
         if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
           return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
         }
@@ -2323,7 +2052,7 @@ async function handleInteraction(interaction) {
 
           buyerRoleTempData.set(interaction.user.id, { roleId: String(role.id), roleName: role.name });
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setbuyerrole_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("rolebuyer_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
             content: `Select a script to assign buyer role **${role.name}**:`,
@@ -2335,7 +2064,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "setuppanel") {
+      if (commandName === "panel") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -2369,7 +2098,7 @@ async function handleInteraction(interaction) {
           setTimeout(() => panelTempData.delete(interaction.user.id), 5 * 60 * 1000);
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setuppanel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("panel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
             content: `Select which script you want to use for this panel:\n_Panel usage: **${limitInfo.count}/${limitInfo.max}**_`,
@@ -2780,7 +2509,7 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "genkey") {
+      if (commandName === "generate" && interaction.options.getSubcommand() === "key") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -2810,7 +2539,7 @@ async function handleInteraction(interaction) {
           }
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`genkey_select:${days}:${amount}:${interaction.user.id}`)
+            .setCustomId(`generatekey_select:${days}:${amount}:${interaction.user.id}`)
             .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({

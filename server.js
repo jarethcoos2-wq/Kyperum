@@ -66,7 +66,7 @@ const ULTRA_PRICE_IDR = "Rp 50.000";
 const ULTRA_PRICE_USD = "$5";
 /** Script upload limits. Ultra = effectively unlimited */
 const SCRIPT_LIMIT = { free: 3, premium: 10, ultra: 999999 };
-/** Panel limits (Discord /setuppanel) */
+/** Panel limits (Discord /panel) */
 const PANEL_LIMIT = { free: 3, premium: 10, ultra: 999999 };
 /** Standalone OBF tool limits */
 const OBF_LIMIT = { free: 5, premium: 15, ultra: 999999 };
@@ -1839,10 +1839,10 @@ function planCards(currentUser) {
     <div class="note">Protect your first scripts at no cost.</div>
     <ul>
       <li><b>${SCRIPT_LIMIT.free} scripts</b></li>
-      <li><b>${PANEL_LIMIT.free} panels</b> (<code>/setuppanel</code>)</li>
+      <li><b>${PANEL_LIMIT.free} panels</b> (<code>/panel</code>)</li>
       <li><b>${OBF_LIMIT.free} OBF scripts</b> (standalone tool)</li>
       <li>Lifetime whitelist · key system · HWID lock</li>
-      <li><code>/genkey</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/logs</code></li>
+      <li><code>/generate key</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/logs</code></li>
       <li>Self HWID reset (1 day cooldown)</li>
       <li class="no">Premium-only Discord commands</li>
     </ul>
@@ -3403,7 +3403,7 @@ app.get("/", (req, res) => {
     <h2>From upload to first sale</h2>
     <div class="steps">
       <div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
-      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div>
+      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/panel</span>, then whitelist buyers or generate keys.</p></div>
       <div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
     </div>
   </section>

@@ -17,21 +17,7 @@ module.exports = function createExtras(ctx) {
   } = ctx;
 
   // ==================== COMMAND DEFINITIONS ====================
-  const commands = [
-    new SlashCommandBuilder()
-      .setName("keypremium")
-      .setDescription("[OWNER ONLY] Create Premium key(s) that users redeem on the website")
-      .addStringOption(o =>
-        o.setName("duration")
-          .setDescription("Premium duration, e.g. 7d, 30d, 12h, 1y, lifetime")
-          .setRequired(true))
-      .addIntegerOption(o =>
-        o.setName("amount")
-          .setDescription("Number of keys (1-20, default 1)")
-          .setMinValue(1).setMaxValue(20)
-          .setRequired(false))
-      .toJSON()
-  ];
+  const commands = [];
 
   // ==================== HELPERS ====================
   // Returns { ms: number|null, label } or null if invalid. ms=null means lifetime.
@@ -140,51 +126,6 @@ module.exports = function createExtras(ctx) {
   // Return true kalau interaksi sudah ditangani di sini.
   async function handle(interaction) {
     try {
-      // ---------- /keypremium ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
-        if (interaction.user.id !== OWNER_ID) {
-          await interaction.reply({ content: "❌ This command is restricted to the bot owner only.", ephemeral: true }).catch(() => {});
-          return true;
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-
-        const parsed = parsePremiumDuration(interaction.options.getString("duration"));
-        if (!parsed) {
-          await interaction.editReply({
-            content: "❌ Invalid duration. Examples: `7d`, `30d`, `12h`, `1w`, `1y`, `lifetime`.\nA plain number is read as days."
-          }).catch(() => {});
-          return true;
-        }
-        const amount = interaction.options.getInteger("amount") || 1;
-
-        let data;
-        try {
-          const res = await axios.post(`${CONFIG.apiBase}/api/premiumkey/create`,
-            { durationMs: parsed.ms, amount, createdBy: interaction.user.id },
-            { headers: internalHeaders, timeout: 8000 });
-          data = res.data;
-        } catch (err) {
-          console.error(`❌ keypremium failed: ${describeAxiosError(err)}`);
-          await interaction.editReply({ content: "❌ Failed to create key(s). Check that the web server is online and API_SECRET matches." }).catch(() => {});
-          return true;
-        }
-
-        const embed = new EmbedBuilder()
-          .setTitle("Premium Key(s) Created")
-          .setColor(0x22C55E)
-          .setDescription(data.keys.map(k => `\`${k}\``).join("\n"))
-          .addFields(
-            { name: "⏱️ Duration", value: parsed.label, inline: true },
-            { name: "🔑 Amount", value: String(data.keys.length), inline: true },
-            { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
-          )
-          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
-          .setTimestamp();
-
-        await interaction.editReply({ embeds: [embed] }).catch(() => {});
-        return true;
-      }
-
       // ---------- /whitelist ----------
       if (interaction.isChatInputCommand() && interaction.commandName === "whitelist") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
@@ -220,7 +161,7 @@ module.exports = function createExtras(ctx) {
         }
         if (candidates.length === 0) {
           await interaction.editReply({
-            content: "❌ You don't have any scripts, and this server has no script panel.\nUpload a script on the website, then run `/setuppanel`."
+            content: "❌ You don't have any scripts, and this server has no script panel.\nUpload a script on the website, then run `/panel`."
           }).catch(() => {});
           return true;
         }
