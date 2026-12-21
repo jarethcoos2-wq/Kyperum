@@ -130,6 +130,13 @@ function queuePush(name, data) {
 }
 
 function readKeys() { return Array.isArray(storeCache.keys) ? storeCache.keys : []; }
+function isActiveScriptAccess(key, userId, scriptId = null) {
+  if (!key || String(key.userId) !== String(userId)) return false;
+  if (scriptId != null && String(key.scriptId) !== String(scriptId)) return false;
+  if (!key.expiry) return true;
+  const expiry = Date.parse(key.expiry);
+  return Number.isFinite(expiry) && expiry >= Date.now();
+}
 function writeKeys(data) {
   const keys = Array.isArray(data) ? data.map((k) => ({
     ...k,
@@ -699,11 +706,7 @@ const createExtras = function createExtras(ctx) {
       cfgHere.buyerRole ||
       null;
 
-    const hasActive = (uid) => keys.find(k =>
-      String(k.userId) === String(uid) &&
-      k.scriptId === scriptId &&
-      !(k.expiry && new Date(k.expiry) < new Date())
-    );
+    const hasActive = (uid) => keys.find(k => isActiveScriptAccess(k, uid, scriptId));
 
     // Only the channel LINK in the message changes (points to THIS script's panel)
     // The message itself is posted in the channel where the command was run.
@@ -712,7 +715,16 @@ const createExtras = function createExtras(ctx) {
       `${mention}\nYou have been whitelisted for **${scriptInfo.name}**!\nYou can access the script via this message --> ${panelMention}`;
 
     if (targetType === "user") {
-      if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
+      if (hasActive(targetId)) {
+        if (buyerRoleId) {
+          try {
+            const guild = await interaction.client.guilds.fetch(panelInfo.guildId).catch(() => interaction.guild);
+            const member = await guild.members.fetch(targetId);
+            if (!member.roles.cache.has(buyerRoleId)) await member.roles.add(buyerRoleId);
+          } catch {}
+        }
+        return `✅ <@${targetId}> already has active access to **${scriptInfo.name}**. They can get the script from the panel in ${panelMention}.`;
+      }
 
       let username = null;
       try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
@@ -750,7 +762,13 @@ const createExtras = function createExtras(ctx) {
     let added = 0, skipped = 0;
 
     for (const [, member] of members) {
-      if (hasActive(member.id)) { skipped++; continue; }
+      if (hasActive(member.id)) {
+        skipped++;
+        if (buyerRoleId && !member.roles.cache.has(buyerRoleId)) {
+          try { await member.roles.add(buyerRoleId); } catch {}
+        }
+        continue;
+      }
       keys.push({
         key: generateKey(), hwid: null,
         userId: String(member.id), username: member.user.username, scriptId,
@@ -1195,6 +1213,7 @@ async function cleanupDuplicatePanels(client) {
 }
 
 async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId) {
+  // Rebuilding this message updates only the panel UI/config; script keys and access records remain untouched.
   const operationKey = `${guildId}:${scriptId}`;
   const previous = panelOperations.get(operationKey) || Promise.resolve();
   const current = previous.catch(() => {}).then(async () => {
@@ -1373,7 +1392,7 @@ async function handleInteraction(interaction) {
         let loader;
         if (freeMode) loader = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         else {
-          const access = readKeys().find(k => String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId) && (!k.expiry || new Date(k.expiry) >= new Date()));
+          const access = readKeys().find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
           if (!access) return interaction.editReply({ content: "❌ You don't have access to this script." }).catch(() => {});
           loader = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         }
@@ -1409,10 +1428,10 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = keys.find(k => String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId) && (!k.expiry || new Date(k.expiry) >= new Date()));
+          const validKey = keys.find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
 
           if (!validKey) {
-            return interaction.editReply({ content: "❌ You don't have an active key for this script!" }).catch(() => {});
+            return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
           }
 
           const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
@@ -1447,13 +1466,8 @@ async function handleInteraction(interaction) {
           if (!buyerRoleId) return interaction.editReply({ content: "❌ Buyer role has not been set for this script!" }).catch(() => {});
 
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id) && !k.directAccess);
-          if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have a key!" }).catch(() => {});
-
-          if (scriptId) {
-            const validKey = userKeys.find(k => k.scriptId === scriptId);
-            if (!validKey) return interaction.editReply({ content: "❌ You don't have a key for this script!" }).catch(() => {});
-          }
+          const validKey = keys.find(k => isActiveScriptAccess(k, interaction.user.id, scriptId));
+          if (!validKey) return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
 
           const member = await interaction.guild.members.fetch(interaction.user.id);
           if (member.roles.cache.has(buyerRoleId)) return interaction.editReply({ content: "✅ You already have the buyer role!" }).catch(() => {});
@@ -1503,10 +1517,11 @@ async function handleInteraction(interaction) {
         try {
           const scriptId = customId.includes(":") ? customId.split(":")[1] : null;
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id) && !k.directAccess);
-          if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have any active key!" }).catch(() => {});
+          const userKeys = keys.filter(k => isActiveScriptAccess(k, interaction.user.id));
+          if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have any active access!" }).catch(() => {});
 
-          const relevantKeys = scriptId ? userKeys.filter(k => k.scriptId === scriptId) : userKeys;
+          const relevantKeys = scriptId ? userKeys.filter(k => String(k.scriptId) === String(scriptId)) : userKeys;
+          if (relevantKeys.length === 0) return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
           let stats = `📊 **YOUR KEY STATUS**\n\n`;
           relevantKeys.forEach(k => {
             const isExpired = k.expiry && new Date(k.expiry) < new Date();
