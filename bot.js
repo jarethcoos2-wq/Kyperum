@@ -1067,7 +1067,7 @@ const commands = [
     .setName("cookiegame")
     .setDescription("Start a cookie countdown game for one of your scripts")
     .addStringOption(o => o.setName("script").setDescription("Your script").setRequired(true).setAutocomplete(true))
-    .addStringOption(o => o.setName("duration").setDescription("Access duration: 1m, 1h, 1d, 1w (month), 1y; 0=lifetime").setRequired(false)),
+    .addStringOption(o => o.setName("duration").setDescription("Winner's access: 1m, 1h, 1d, 1mo, 1y (optional)").setRequired(false)),
 
   new SlashCommandBuilder()
     .setName("setwebhook")
@@ -2250,18 +2250,31 @@ async function handleInteraction(interaction) {
         if (!info || String(info.ownerId) !== String(interaction.user.id) || info.enabled === false) return interaction.reply({content:"❌ Choose an enabled script that you own.",ephemeral:true});
         const raw = (interaction.options.getString("duration") || "0").trim().toLowerCase();
         let ms = null;
+        let durationLabel = "Lifetime";
         if (raw !== "0" && raw !== "lifetime") {
-          const m = raw.match(/^(\d+)(m|h|d|w|mo|y)$/);
-          if (!m || !Number.isSafeInteger(Number(m[1])) || Number(m[1]) < 1) return interaction.reply({content:"❌ Invalid duration. Use 1m, 1h, 1d, 1w (one month), 1y or 0 for lifetime.",ephemeral:true});
-          ms = Number(m[1]) * ({m:60000,h:3600000,d:86400000,w:2592000000,mo:2592000000,y:31536000000}[m[2]]);
+          const m = raw.match(/^(\d+)(mo|m|h|d|y)$/);
+          if (!m || !Number.isSafeInteger(Number(m[1])) || Number(m[1]) < 1) return interaction.reply({content:"❌ Invalid duration. Use `1m` (minutes), `1h` (hours), `1d` (days), `1mo` (months), or `1y` (years). Leave it empty for lifetime access.",ephemeral:true});
+          ms = Number(m[1]) * ({m:60000,h:3600000,d:86400000,mo:2592000000,y:31536000000}[m[2]]);
           if (!Number.isSafeInteger(ms) || ms > 100 * 365.25 * 86400000) return interaction.reply({content:"❌ Maximum access duration is 100 years.",ephemeral:true});
+          durationLabel = `${m[1]} ${{m:"minute(s)",h:"hour(s)",d:"day(s)",mo:"month(s)",y:"year(s)"}[m[2]]}`;
         }
         await interaction.deferReply({ephemeral:true});
-        const gameMsg = await interaction.channel.send({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`A cookie appears after the countdown!\nScript: **${info.name}**`).setFooter({text:"Starting…"})]});
+        const gameEmbed = (countdown = null) => {
+          const embed = new EmbedBuilder()
+            .setColor(0x22C55E)
+            .setTitle("🍪 Cookie Game")
+            .setDescription(countdown === null
+              ? `Click on the cookie to win **${info.name}**!`
+              : `**Script:** ${info.name}\n**Winner gets access:** ${durationLabel}\n\n## ${countdown === 0 ? "GO!" : countdown}`)
+            .setFooter({text:countdown === null ? "First click wins • 🍪" : "Get ready…"})
+            .setTimestamp();
+          return embed;
+        };
+        const gameMsg = await interaction.channel.send({embeds:[gameEmbed(10)]});
         await interaction.editReply({content:"✅ Cookie game started."});
-        for (let n=10;n>=0;n--) { await gameMsg.edit({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`A cookie appears after the countdown!\nScript: **${info.name}**`).setFooter({text:`${n}…`})]}).catch(()=>{}); if(n) await new Promise(r=>setTimeout(r,1000)); }
+        for (let n=9;n>=0;n--) { await new Promise(r=>setTimeout(r,1000)); await gameMsg.edit({embeds:[gameEmbed(n)]}).catch(()=>{}); }
         const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookie_claim:${sid}:${interaction.user.id}:${ms || 0}`).setLabel(`Click on the cookie to win — ${info.name}`.slice(0,80)).setEmoji("🍪").setStyle(ButtonStyle.Success));
-        await gameMsg.edit({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`Click on the cookie to win (**${info.name}**)`).setFooter({text:"First click wins"})],components:[row]}).catch(()=>{});
+        await gameMsg.edit({embeds:[gameEmbed()],components:[row]}).catch(()=>{});
         return;
       }
 
