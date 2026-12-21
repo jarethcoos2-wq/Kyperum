@@ -547,7 +547,7 @@ async function checkPanelLimit(ownerId, guildId = null, scriptId = null) {
       }
     }
     const premium = isPremiumLocal(ownerId);
-    const max = premium ? 10 : 2;
+    const max = premium ? 10 : 3;
     return { count, max, premium, remaining: Math.max(0, max - count), canCreate: count < max, replacing: false };
   }
 }

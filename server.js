@@ -2176,6 +2176,34 @@ app.post("/api/scripts/:id/toggle", requireAuth, (req, res) => {
   res.json({ success: true, enabled: script.enabled });
 });
 
+function clearScriptReferences(scriptId) {
+  const cfg = readBotConfig();
+  let panelsCleared = 0;
+  let changed = false;
+  const sid = String(scriptId);
+  for (const guildId of Object.keys(cfg)) {
+    const g = cfg[guildId];
+    if (!g || typeof g !== "object") continue;
+    if (g.panels && typeof g.panels === "object" && Object.prototype.hasOwnProperty.call(g.panels, sid)) {
+      delete g.panels[sid];
+      panelsCleared++;
+      changed = true;
+    }
+    if (String(g.panelScriptId || "") === sid) {
+      delete g.panelScriptId;
+      delete g.panelOwnerId;
+      delete g.panelChannelId;
+      panelsCleared++;
+      changed = true;
+    }
+    if (g.freeMode && Object.prototype.hasOwnProperty.call(g.freeMode, sid)) { delete g.freeMode[sid]; changed = true; }
+    if (g.webhooks && Object.prototype.hasOwnProperty.call(g.webhooks, sid)) { delete g.webhooks[sid]; changed = true; }
+    if (g.buyerRoles && Object.prototype.hasOwnProperty.call(g.buyerRoles, sid)) { delete g.buyerRoles[sid]; changed = true; }
+  }
+  if (changed) writeBotConfig(cfg);
+  return panelsCleared;
+}
+
 app.delete("/api/scripts/:id", requireAuth, async (req, res) => {
   const db = readDB();
   const index = db.findIndex((x) => x.id === req.params.id);
@@ -2183,9 +2211,12 @@ app.delete("/api/scripts/:id", requireAuth, async (req, res) => {
   if (db[index].ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   const script = db[index];
   await deleteScriptSource(script.id);
+  const keys = readKeys();
+  writeKeys(keys.filter((k) => String(k.scriptId) !== String(script.id)));
+  const panelsCleared = clearScriptReferences(script.id);
   db.splice(index, 1);
   writeDB(db);
-  res.json({ success: true });
+  res.json({ success: true, panelsCleared });
 });
 
 app.delete("/api/scripts/internal/:id", requireInternalSecret, async (req, res) => {
@@ -2197,9 +2228,12 @@ app.delete("/api/scripts/internal/:id", requireInternalSecret, async (req, res) 
   if (String(db[index].ownerId) !== String(requestOwnerId)) return res.status(403).json({ error: "You do not own this script" });
   const script = db[index];
   await deleteScriptSource(script.id);
+  const keys = readKeys();
+  writeKeys(keys.filter((k) => String(k.scriptId) !== String(script.id)));
+  const panelsCleared = clearScriptReferences(script.id);
   db.splice(index, 1);
   writeDB(db);
-  res.json({ success: true, name: script.name });
+  res.json({ success: true, name: script.name, panelsCleared });
 });
 
 // ==================== PANEL LIMIT CHECK ====================
@@ -2207,6 +2241,11 @@ app.get("/api/panels/count", requireInternalSecret, (req, res) => {
   const ownerId = req.query.ownerId;
   if (!ownerId) return res.status(400).json({ error: "ownerId required" });
   const botConfig = readBotConfig();
+  const activeScriptIds = new Set(
+    readDB()
+      .filter((script) => String(script.ownerId) === String(ownerId))
+      .map((script) => String(script.id))
+  );
   let count = 0;
   const seen = new Set();
   for (const guildId of Object.keys(botConfig)) {
@@ -2215,12 +2254,12 @@ app.get("/api/panels/count", requireInternalSecret, (req, res) => {
     if (g.panels && typeof g.panels === "object") {
       for (const sid of Object.keys(g.panels)) {
         const p = g.panels[sid];
-        if (p && String(p.ownerId) === String(ownerId) && !seen.has(sid)) {
+        if (p && activeScriptIds.has(String(sid)) && String(p.ownerId) === String(ownerId) && !seen.has(sid)) {
           seen.add(sid);
           count++;
         }
       }
-    } else if (g.panelScriptId && String(g.panelOwnerId) === String(ownerId) && !seen.has(g.panelScriptId)) {
+    } else if (g.panelScriptId && activeScriptIds.has(String(g.panelScriptId)) && String(g.panelOwnerId) === String(ownerId) && !seen.has(g.panelScriptId)) {
       seen.add(g.panelScriptId);
       count++;
     }
