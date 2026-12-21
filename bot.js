@@ -1151,7 +1151,7 @@ const commands = [
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
-const commandsToRegister = commands.filter(command => command.name === "premiuminfo");
+const commandsToRegister = commands.filter(command => !["premium", "keypremium"].includes(command.name));
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
