@@ -1792,7 +1792,7 @@ ${FONTS}
 </head>
 <body>
 <header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/"><i>K</i>Kingmor</a>
+  <a class="brand" href="/"><i>K</i>Kyperum</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
@@ -1801,16 +1801,14 @@ ${FONTS}
     ${link("/pricing", "Pricing", "pricing")}
     ${link("/redeem", "Redeem Key", "redeem")}
     ${user ? link("/profile", "Perfil", "profile") : ""}
-    ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
-    ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
-    <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
+
   </nav>
   <div class="nav-right">${right}</div>
 </div></header>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><strong class="footer-mark">K</strong> Kyperum — Lua script protection</span>
-  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
+  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a>${isAdminUser ? '<a href="/admin/sources">Player Source</a><a href="/admin/dashboard">Admin</a>' : ''}</nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
 </body>
@@ -1879,7 +1877,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "Kingmor — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kingmor</div>
+      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kyperum</div>
       <h1>Log in to Kingmor</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
@@ -1978,7 +1976,7 @@ app.get("/select-bot", (req, res) => {
   const body = `
 <main class="wrap center">
   <div class="card bot-pick-card">
-    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>K</i>Kingmor</div>
+    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>K</i>Kyperum</div>
     <h1 style="text-align:center">Choose your bot</h1>
     <p style="text-align:center;margin-bottom:28px">Select which bot you want to use. Server counts update automatically when each bot is online.</p>
 
