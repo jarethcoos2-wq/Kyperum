@@ -1589,8 +1589,6 @@ const FAVICON = `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap');
-
 :root{
   --bg:#070608;
   --bg2:#0b0a0d;
@@ -1837,6 +1835,130 @@ input[type=file]{display:none}
 
 .admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:24px}.admin-grid .box{min-width:0}.admin-form{display:grid;gap:10px;margin-top:16px}.admin-form select,.admin-form input{width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:12px 14px;font-size:14px}.admin-form button{width:100%}.admin-hint{color:var(--mute);font-size:12px;margin-top:14px;word-break:break-word}.admin-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}@media(max-width:760px){.admin-grid{grid-template-columns:1fr}}
 
+/* ===== KYPerum visual system refresh ===== */
+:root{
+  --bg:#050907;--bg2:#09110c;--panel:#0d1510;--panel2:#121d16;
+  --line:rgba(203,255,219,.085);--line2:rgba(203,255,219,.16);
+  --gold:#b7ff47;--amber:#70ef91;--violet:#39d77b;--violet2:#8bffad;--cyan:#b6ffd1;
+  --ink:#f1f8f2;--mute:#9eafa2;--mute2:#718276;--text:var(--ink);
+  --radius:15px;--radius-lg:22px;
+  --shadow-sm:0 8px 24px rgba(0,0,0,.24);
+  --shadow-md:0 24px 70px rgba(0,0,0,.48);
+  --shadow-glow:0 0 90px rgba(111,255,126,.13);
+  --grad-gold:linear-gradient(120deg,#d7ff70 0%,#b7ff47 45%,#64e984 100%);
+  --grad-violet:linear-gradient(120deg,#d1ff71 0%,#8af674 55%,#48db91 100%);
+  --grad-mesh:radial-gradient(1000px 650px at 82% -10%,rgba(124,255,79,.12),transparent 60%),radial-gradient(900px 650px at -8% 28%,rgba(28,196,106,.10),transparent 58%),radial-gradient(750px 520px at 52% 112%,rgba(96,255,161,.055),transparent 65%);
+}
+html{scroll-padding-top:88px}
+body{background-color:var(--bg);background-image:var(--grad-mesh);color:var(--ink)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(rgba(182,255,209,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(182,255,209,.025) 1px,transparent 1px);background-size:72px 72px;mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.55) 55%,transparent 100%)}
+.wrap{width:min(1220px,calc(100% - 40px))}
+.nav{background:rgba(5,9,7,.82);border-bottom-color:rgba(183,255,71,.15);box-shadow:0 12px 36px rgba(0,0,0,.22)}
+.nav-in{height:72px;gap:24px}
+.brand{letter-spacing:-.6px}
+.brand i,.footer-mark{background:var(--grad-gold);box-shadow:0 0 24px rgba(183,255,71,.25)}
+.nav-links a{font-size:13px;font-weight:600;color:#98aa9c}
+.nav-links a:hover,.nav-links a.on{color:var(--gold)}
+.nav-links a.on{background:rgba(183,255,71,.075);box-shadow:inset 0 0 0 1px rgba(183,255,71,.08)}
+.nav-right{gap:10px}
+.avatar{border-color:rgba(183,255,71,.35)}
+.hero{padding:92px 0 78px;gap:58px;position:relative}
+.hero h1{font-size:clamp(42px,6vw,72px);line-height:1.015;letter-spacing:-2.9px}
+.hero p.lead{font-size:16.5px;max-width:510px;color:#a2b2a6}
+.hero-stats{gap:0;padding-top:25px;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.hero-stats>div{padding:0 14px;border-left:1px solid var(--line)}
+.hero-stats>div:first-child{padding-left:0;border-left:0}
+.hero-stats b{font-size:25px}
+.hero-stats span{font-size:11px;text-transform:uppercase;letter-spacing:.07em}
+.term{border-color:rgba(183,255,71,.22);background:linear-gradient(145deg,#0b120d,#070a08 72%);box-shadow:var(--shadow-md),0 0 0 1px rgba(183,255,71,.035),var(--shadow-glow)}
+.term-bar{background:rgba(255,255,255,.025);padding:15px 18px}
+.term-bar s:nth-child(1){background:#ff6b72}.term-bar s:nth-child(2){background:#ffd166}.term-bar s:nth-child(3){background:#70e79a}
+.term-status{display:flex;align-items:center;gap:7px;margin-left:auto!important;color:#93aa9a!important;font:700 9px var(--mono)!important;letter-spacing:.12em;text-transform:uppercase}
+.term-status i{width:6px;height:6px;border-radius:50%;background:#8af674;box-shadow:0 0 10px rgba(138,246,116,.8)}
+.term-body{padding:25px 22px;font-size:12px;line-height:2.15}
+.section{padding:88px 0;border-top-color:rgba(203,255,219,.07)}
+.section h2,.page-head h1{letter-spacing:-1.7px}
+.rows>div{padding:20px 0}
+.rows h3{font-size:15.5px}
+.steps{gap:14px}
+.steps>div{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(13,21,16,.92));border-color:rgba(203,255,219,.09)}
+.steps>div::before{box-shadow:0 0 22px rgba(183,255,71,.2)}
+.cta-band{background:radial-gradient(circle at 95% 0%,rgba(183,255,71,.13),transparent 38%),linear-gradient(125deg,rgba(183,255,71,.08),rgba(9,17,12,.94));border-color:rgba(183,255,71,.22)}
+.page-head{padding:62px 0 28px}
+.page-head p{color:#a2b2a6}
+.badge{letter-spacing:.04em}
+.btn{border-radius:11px}
+.btn-gold{color:#10170b;box-shadow:0 8px 26px rgba(183,255,71,.16),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn-gold:hover{box-shadow:0 12px 34px rgba(183,255,71,.27)}
+.btn-ghost{border-color:rgba(203,255,219,.15);background:rgba(255,255,255,.025)}
+.btn-ghost:hover{border-color:rgba(183,255,71,.55);background:rgba(183,255,71,.055)}
+.stat,.box,.profile-card,.form,.plan,.sc{border-color:rgba(203,255,219,.095);box-shadow:0 8px 30px rgba(0,0,0,.13)}
+.stat{position:relative;overflow:hidden;background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(13,21,16,.94));padding:22px}
+.stat::after{content:"";position:absolute;top:0;left:18px;right:18px;height:1px;background:linear-gradient(90deg,transparent,rgba(183,255,71,.3),transparent)}
+.stat:hover,.sc:hover,.box:hover,.profile-card:hover{border-color:rgba(183,255,71,.25);box-shadow:0 16px 42px rgba(0,0,0,.24),0 0 24px rgba(183,255,71,.045)}
+.stat span,.sc-up{color:#8fa194}
+.meter{background:rgba(255,255,255,.08)}
+.meter i{box-shadow:0 0 14px rgba(183,255,71,.3)}
+.form{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(13,21,16,.96));padding:24px}
+input,textarea,.admin-form select{background:#080e0a;border-color:rgba(203,255,219,.15)}
+input:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(183,255,71,.1)}
+textarea{line-height:1.65}
+.sc{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(13,21,16,.96));padding:17px}
+.sc-ic{color:#0b130a;box-shadow:0 0 24px rgba(183,255,71,.18)}
+.sc-st{font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.sc-st.on{color:#86f2a0}.sc-st.off{color:#ff7c83}
+.dots{border-color:rgba(203,255,219,.16);color:var(--gold)}
+.menu,.modal{background:#0c140f;border-color:rgba(203,255,219,.15)}
+.modal-bg{background:rgba(1,5,3,.78)}
+.card{background:linear-gradient(145deg,#101a13,#0a100c);border-color:rgba(183,255,71,.15)}
+.foot{border-top-color:rgba(203,255,219,.08)}
+.foot-in{color:#849588}
+.profile-card{background:linear-gradient(145deg,rgba(183,255,71,.045),rgba(13,21,16,.96) 50%)}
+.profile-session{background:linear-gradient(135deg,rgba(183,255,71,.08),rgba(13,21,16,.96) 62%)}
+.quick-links a{border-color:rgba(203,255,219,.13);background:rgba(255,255,255,.02)}
+.quick-links a:hover{border-color:rgba(183,255,71,.45);color:var(--gold)}
+
+.dashboard-head{position:relative;overflow:hidden;margin-top:30px;padding:34px 36px 30px!important;border:1px solid rgba(183,255,71,.16);border-radius:24px;background:radial-gradient(ellipse at 92% -20%,rgba(183,255,71,.15),transparent 48%),linear-gradient(135deg,rgba(255,255,255,.035),rgba(10,17,12,.95) 58%);box-shadow:0 18px 50px rgba(0,0,0,.2)}
+.dashboard-head::after{content:"";position:absolute;right:-90px;top:-110px;width:320px;height:320px;border:1px solid rgba(183,255,71,.08);border-radius:50%;box-shadow:0 0 0 34px rgba(183,255,71,.018),0 0 0 70px rgba(183,255,71,.012);pointer-events:none}
+.dashboard-head h1{position:relative;z-index:1;font-size:clamp(36px,5vw,54px);line-height:1.05}
+.dashboard-head p{position:relative;z-index:1;max-width:620px;margin-top:10px}
+.dashboard-kicker{position:relative;z-index:1;display:flex;align-items:center;gap:9px;margin-bottom:13px;color:#b7ff47;font:700 10px var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.dashboard-kicker i{width:7px;height:7px;border-radius:50%;background:#b7ff47;box-shadow:0 0 12px rgba(183,255,71,.8)}
+.dashboard-tools{position:relative;z-index:1;margin-top:20px!important}
+.dashboard-stats{margin-top:20px}
+.dashboard-section-title{margin-top:38px}
+.dashboard-upload{position:relative}
+.dashboard-upload::before{content:"UPLOAD / PROTECT";position:absolute;right:22px;top:21px;color:rgba(183,255,71,.62);font:700 9px var(--mono);letter-spacing:.14em}
+.scripts{gap:13px}
+.empty{background:rgba(255,255,255,.015);color:#9eafa2}
+@media(max-width:860px){
+  .nav-in{height:66px}.nav-links{top:66px}
+  .hero{padding:60px 0 48px;gap:32px}
+  .section{padding:64px 0}
+  .dashboard-head{margin-top:22px;padding:27px 24px 24px!important}
+}
+@media(max-width:600px){
+  .wrap{width:calc(100% - 28px)}
+  .nav-in{gap:10px}.brand{font-size:17px}.nav-right .badge{display:none}
+  .hero{padding:43px 0 38px}.hero h1{font-size:clamp(39px,12vw,54px);letter-spacing:-2px}
+  .hero p.lead{font-size:15px}.hero-cta{gap:9px}.hero-cta .btn{padding:12px 15px;font-size:13px}
+  .hero-stats{grid-template-columns:1fr 1fr;row-gap:17px;margin-top:28px;padding-top:20px}
+  .hero-stats>div:nth-child(3){padding-left:0;border-left:0}
+  .hero-stats b{font-size:22px}
+  .term-body{padding:18px 14px;font-size:10px}
+  .section{padding:55px 0}.cta-band{padding:28px 22px;margin-bottom:50px}
+  .page-head{padding:42px 0 22px}.dashboard-head{padding:23px 19px 20px!important;border-radius:19px}
+  .dashboard-head::after{right:-180px}.dashboard-head h1{font-size:37px}
+  .dashboard-tools .btn{white-space:normal;text-align:center}
+  .stats{grid-template-columns:1fr 1fr;gap:9px;margin-top:20px}
+  .stat{padding:16px 14px}.stat b{font-size:20px;overflow-wrap:anywhere}
+  .form{padding:17px;gap:11px}.dashboard-upload::before{display:none}
+  .scripts{grid-template-columns:1fr}.sc{padding:14px}
+  .h-row{margin-top:34px}
+  .profile-grid{gap:12px}.profile-card{padding:20px}
+  .foot-in{font-size:12px}.foot-in nav{gap:13px;flex-wrap:wrap}
+}
+
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.term-body .ln{opacity:1}}
 `;
 
@@ -1864,7 +1986,7 @@ function page({ req, title, active, body, script, bare }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
-<meta name="theme-color" content="#0a0908">
+<meta name="theme-color" content="#050907">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
@@ -1875,12 +1997,12 @@ ${FONTS}
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
-    ${link("/dashboard", "Script (Dashboard)", "dashboard")}
-    ${user ? link("/appearance", "Bot Appearance", "appearance") : ""}
-    ${link("/obf", "Protect Script (OBF Script)", "obf")}
-    ${link("/pricing", "Pricing", "pricing")}
-    ${link("/redeem", "Redeem Key", "redeem")}
-    ${user ? link("/profile", "Perfil", "profile") : ""}
+    ${link("/dashboard", "Dashboard", "dashboard")}
+    ${user ? link("/appearance", "Bot identity", "appearance") : ""}
+    ${link("/obf", "Obfuscator", "obf")}
+    ${link("/pricing", "Plans", "pricing")}
+    ${link("/redeem", "Redeem", "redeem")}
+    ${user ? link("/profile", "Account", "profile") : ""}
 
   </nav>
   <div class="nav-right">${right}</div>
@@ -3498,9 +3620,9 @@ app.get("/", (req, res) => {
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(57,232,121,.3);color:var(--gold)">⚡ Trusted by Roblox script sellers</div>
-      <h1>Protect your Lua scripts with a <em>secure key and a lock</em>.</h1>
-      <p class="lead">Kyperum keeps your source on the server, hands it only to buyers with a valid key, and binds every key to one device. You manage it all from Discord.</p>
+      <div class="badge free" style="margin-bottom:18px;border-color:rgba(183,255,71,.3);color:var(--gold)">⚡ Built for Roblox script sellers</div>
+      <h1>Protect your Lua scripts.<br><em>Control every key.</em></h1>
+      <p class="lead">Keep your source on Kyperum's server, deliver it only to buyers with a valid key, and bind each key to one device. Manage access from Discord.</p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
         <a class="btn btn-ghost" href="/pricing">See pricing</a>
@@ -3514,7 +3636,7 @@ app.get("/", (req, res) => {
       </div>
     </div>
     <div class="term" aria-label="Example loader session">
-      <div class="term-bar"><s></s><s></s><s></s><span>executor</span></div>
+      <div class="term-bar"><s></s><s></s><s></s><span>executor</span><span class="term-status"><i></i> Live validation</span></div>
       <div class="term-body">
         <span class="ln"><span class="c">-- what your buyer runs</span></span>
         <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
@@ -4003,10 +4125,11 @@ app.get("/dashboard", requireAuth, (req, res) => {
 
   const body = `
 <main class="wrap" style="padding-bottom:40px">
-  <div class="page-head" style="padding-bottom:0">
+  <div class="page-head dashboard-head">
+    <div class="dashboard-kicker"><i></i> Kyperum / Script control</div>
     <h1>Dashboard</h1>
-    <p>Manage your protected scripts. Use the Discord bot for keys, whitelists and panels.</p>
-    <div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <p>Protect, deploy, and manage your Lua scripts. Your Discord bot handles keys, whitelists, and panels.</p>
+    <div class="dashboard-tools" style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       ${(() => {
         const sid = String(req.session.selectedBot || "1");
         const cat = getBotCatalog().find(b => b.id === sid) || getBotCatalog()[0];
@@ -4019,16 +4142,16 @@ app.get("/dashboard", requireAuth, (req, res) => {
     </div>
   </div>
 
-  <div class="stats">
+  <div class="stats dashboard-stats">
     <div class="stat"><b>${escapeHtml(planText)}</b><span>Your plan</span>${premium ? "" : `<div style="margin-top:10px"><a class="btn btn-gold btn-sm" href="/redeem">Redeem Premium key</a></div>`}</div>
     <div class="stat"><b>${scripts.length} / ${limit}</b><span>Script slots used</span><div class="meter"><i style="width:${pct}%"></i></div></div>
     <div class="stat"><b>${scripts.filter((s) => s.enabled).length}</b><span>Enabled scripts</span></div>
     <div class="stat"><b>${totalKeys}</b><span>Keys you generated</span></div>
   </div>
 
-  <div class="h-row"><h2>Upload a script</h2><div class="ln"></div></div>
+  <div class="h-row dashboard-section-title"><h2>Upload a script</h2><div class="ln"></div></div>
   ${limitAlert}
-  <section class="form">
+  <section class="form dashboard-upload">
     <input id="scriptName" placeholder="Script name">
     <div class="file-row">
       <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
@@ -4043,7 +4166,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
-  <div class="h-row"><h2>Your scripts</h2><div class="ln"></div></div>
+  <div class="h-row dashboard-section-title"><h2>Your scripts</h2><div class="ln"></div></div>
   <section class="scripts">
     ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
   </section>
