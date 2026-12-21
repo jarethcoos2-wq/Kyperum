@@ -1638,7 +1638,7 @@ button,input,textarea{font-family:inherit}
 .nav{position:sticky;top:0;z-index:50;background:rgba(7,6,8,.84);backdrop-filter:blur(24px) saturate(155%);border-bottom:1px solid rgba(57,232,121,.14);box-shadow:0 8px 32px rgba(0,0,0,.22)}
 .nav-in{display:flex;align-items:center;gap:28px;height:68px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:-.4px;font-family:'Sora',sans-serif}
-.brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:17px;background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 18px rgba(57,232,121,.35);font-weight:800}
+.brand-mark{width:56px;height:34px;display:block;flex:0 0 auto;object-fit:contain;border-radius:7px;mix-blend-mode:screen;filter:drop-shadow(0 0 8px rgba(85,255,111,.38))}
 .nav-links{display:flex;gap:2px;margin-left:8px;flex:1}
 .nav-links a{padding:9px 15px;border-radius:10px;font-size:14px;color:var(--mute);font-weight:500;transition:color .18s,background .18s;position:relative}
 .nav-links a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
@@ -1823,7 +1823,7 @@ input[type=file]{display:none}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.ok{border-color:rgba(52,224,122,.5)}.toast.err{border-color:rgba(255,85,102,.5)}
 
-.footer-mark{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:4px;border-radius:7px;background:var(--grad-gold);color:#1a1100;font-weight:900;box-shadow:0 0 18px rgba(57,232,121,.42)}
+.footer-mark{display:inline-block;width:48px;height:25px;margin-right:4px;object-fit:contain;vertical-align:middle;mix-blend-mode:screen;filter:drop-shadow(0 0 7px rgba(85,255,111,.34))}
 .profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:26px}
 .profile-card{position:relative;padding:25px;border:1px solid var(--line);border-radius:var(--radius-lg);background:linear-gradient(145deg,rgba(57,232,121,.07),var(--panel) 45%);box-shadow:0 0 34px rgba(57,232,121,.06);overflow:hidden}
 .profile-card::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);opacity:.7}
@@ -1856,7 +1856,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .nav{background:rgba(5,9,7,.82);border-bottom-color:rgba(183,255,71,.15);box-shadow:0 12px 36px rgba(0,0,0,.22)}
 .nav-in{height:72px;gap:24px}
 .brand{letter-spacing:-.6px}
-.brand i,.footer-mark{background:var(--grad-gold);box-shadow:0 0 24px rgba(183,255,71,.25)}
+.brand-mark,.footer-mark{background:transparent;box-shadow:none;filter:drop-shadow(0 0 9px rgba(183,255,71,.36))}
 .nav-links a{font-size:13px;font-weight:600;color:#98aa9c}
 .nav-links a:hover,.nav-links a.on{color:var(--gold)}
 .nav-links a.on{background:rgba(183,255,71,.075);box-shadow:inset 0 0 0 1px rgba(183,255,71,.08)}
@@ -1993,7 +1993,7 @@ ${FONTS}
 </head>
 <body>
 <header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/"><i>K</i>Kyperum</a>
+  <a class="brand" href="/"><img class="brand-mark" src="/kyperum-logo.jpg" alt="">Kyperum</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
@@ -2009,7 +2009,7 @@ ${FONTS}
 </div></header>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
-  <span><strong class="footer-mark">K</strong> Kyperum — Lua script protection</span>
+  <span><img class="footer-mark" src="/kyperum-logo.jpg" alt=""> Kyperum — Lua script protection</span>
   <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
@@ -2084,7 +2084,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "Kyperum — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kyperum</div>
+      <div class="brand" style="justify-content:center;margin-bottom:18px"><img class="brand-mark" src="/kyperum-logo.jpg" alt="">Kyperum</div>
       <h1>Log in to Kyperum</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
