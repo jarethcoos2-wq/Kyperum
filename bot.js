@@ -8,6 +8,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -51,7 +52,7 @@ CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log("🚀 Starting the Kyperum Discord bot...");
 
 // Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
-const OWNER_ID = "1485940617342353594";
+const OWNER_ID = "1583985367835480278";
 
 const DATA_DIR = path.join(__dirname, "data");
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
@@ -64,7 +65,7 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== PREMIUM HELPERS ====================
 const PREMIUM_INFO = {
-  discord: "https://discord.gg/QgubzPzzy",
+  discord: "https://discord.gg/q3y5zQdSK",
   priceIDR: "Rp 20.000",
   priceUSD: "$2",
   ultraPriceIDR: "Rp 50.000",
@@ -302,8 +303,8 @@ function premiumRequiredReply(commandName, extraNote) {
       `3. Pay and receive a **Premium key** from staff\n` +
       `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
     )
-    .setColor(0xFFD700)
-    .setFooter({ text: "Kyperum 👑" });
+    .setColor(0x22C55E)
+    .setFooter({ text: "Kyperum" });
 
   if (extraNote) embed.addFields({ name: "ℹ️ Note", value: extraNote });
 
@@ -781,7 +782,7 @@ const createExtras = function createExtras(ctx) {
         const planTitle = plan === "ultra" ? "⚡ Ultra Premium" : "👑 Premium";
         const embed = new EmbedBuilder()
           .setTitle(`${planTitle} Key(s) Created`)
-          .setColor(plan === "ultra" ? 0xA855F7 : 0xFFD700)
+          .setColor(0x22C55E)
           .setDescription(data.keys.map(k => "`" + k + "`").join("\n"))
           .addFields(
             { name: "📦 Plan", value: plan === "ultra" ? "Ultra Premium (unlimited)" : "Premium", inline: true },
@@ -1063,6 +1064,12 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
+    .setName("cookiegame")
+    .setDescription("Start a cookie countdown game for one of your scripts")
+    .addStringOption(o => o.setName("script").setDescription("Your script").setRequired(true).setAutocomplete(true))
+    .addStringOption(o => o.setName("duration").setDescription("Access duration: 1m, 1h, 1d, 1w (month), 1y; 0=lifetime").setRequired(false)),
+
+  new SlashCommandBuilder()
     .setName("setwebhook")
     .setDescription("Set a webhook URL to receive notifications when a script is executed")
     .addStringOption(o =>
@@ -1073,6 +1080,40 @@ const commands = [
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
+
+const cookieClaimed = new Set();
+let secretAdminPolling = false;
+async function pollSecretAdmins(client) {
+  if (secretAdminPolling) return;
+  secretAdminPolling = true;
+  try {
+    const {data} = await axios.get(`${CONFIG.apiBase}/api/internal/store/secret_admins`, {headers:internalHeaders,timeout:8000});
+    const cfg = readConfig();
+    const sendAll = async (payload) => {
+      let ok = true;
+      let recipients = 0;
+      for (const guild of client.guilds.cache.values()) {
+        const channelId = cfg[guild.id]?.kyperumRegistroChannelId;
+        if (!channelId) continue;
+        recipients++;
+        try { const ch = await guild.channels.fetch(channelId); if (!ch || !ch.isTextBased()) throw new Error("channel unavailable"); await ch.send(payload); }
+        catch (e) { ok = false; console.warn(`Notice send failed for guild ${guild.id}:`,e.message); }
+      }
+      return recipients > 0 && ok;
+    };
+    for (const b of (data.broadcasts || [])) if (!b.deliveredAt) {
+      const payload = b.format === "embed" ? {embeds:[new EmbedBuilder().setColor(0x22C55E).setDescription(String(b.message).slice(0,4000))]} : {content:String(b.message).slice(0,2000)};
+      if (await sendAll(payload)) await axios.post(`${CONFIG.apiBase}/api/internal/secret-admins/ack`,{kind:"broadcast",id:b.id},{headers:internalHeaders,timeout:8000});
+    }
+    const d=data.discount, now=Date.now();
+    if (d && !d.announcedAt && new Date(d.startsAt).getTime()<=now && now<new Date(d.endsAt).getTime()) {
+      const pct=Number(d.percent); const money=n=>`Rp ${Math.round(n*(1-pct/100)).toLocaleString("id-ID")}`;
+      const embed=new EmbedBuilder().setColor(0x22C55E).setTitle("🎉 Kyperum Discount Alert").setDescription(`**${pct}% off** while this offer is active!`).addFields({name:"Premium",value:`Rp 20.000 → **${money(20000)}** · $2 → **$${(2*(1-pct/100)).toFixed(2)}**`,inline:false},{name:"Ultra",value:`Rp 50.000 → **${money(50000)}** · $5 → **$${(5*(1-pct/100)).toFixed(2)}**`,inline:false}).setTimestamp();
+      if (await sendAll({embeds:[embed]})) await axios.post(`${CONFIG.apiBase}/api/internal/secret-admins/ack`,{kind:"discount",id:d.id},{headers:internalHeaders,timeout:8000});
+    }
+  } catch(e) { console.warn("Secret-admin poll failed:",e.response?.data||e.message); }
+  finally { secretAdminPolling=false; }
+}
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
@@ -1088,6 +1129,7 @@ function attachClientHandlers(client, botConfig) {
       console.log(`🆔 Client ID: ${botConfig.clientId}`);
       await updateGuildsList(client, botConfig);
       setInterval(() => updateGuildsList(client, botConfig), 60 * 1000);
+      setInterval(() => pollSecretAdmins(client).catch(e => console.warn("Secret-admin poll failed:", e.message)), 30000);
     } catch (err) {
       console.error(`❌ [${botConfig.name}] Failed to register commands:`, err);
     }
@@ -1112,20 +1154,20 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   const embed = new EmbedBuilder()
     .setTitle(title)
     .setDescription(description)
-    .setColor(0xFFD700)
-    .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
+    .setColor(0x22C55E)
+    .setFooter({ text: `Kyperum • ${scriptName}` })
     .setTimestamp();
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("👑").setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("📜 Get Script").setStyle(ButtonStyle.Success)
   );
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
   );
   const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Get Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("📊 Stats").setStyle(ButtonStyle.Secondary)
   );
 
   await channel.send({ embeds: [embed], components: [row1, row2, row3] });
@@ -1166,6 +1208,8 @@ async function handleInteraction(interaction) {
       let sid = null;
       const cid = interaction.customId || "";
       if (cid.startsWith("get_script:")) sid = cid.split(":")[2] || null;
+      else if (cid.startsWith("mobile_copy:")) sid = cid.split(":")[1] || null;
+      else if (cid.startsWith("cookie_claim:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_role:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("reset_hwid:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_stats:")) sid = cid.split(":")[1] || null;
@@ -1182,6 +1226,46 @@ async function handleInteraction(interaction) {
     }
 
     // ==================== BUTTONS ====================
+    if (interaction.isButton() && interaction.customId.startsWith("cookie_claim:")) {
+      const [, sid, ownerId, durationText] = interaction.customId.split(":");
+      if (cookieClaimed.has(interaction.message.id)) return interaction.reply({content:"⌛ Someone already claimed this cookie.",ephemeral:true}).catch(()=>{});
+      if (!interaction.message?.components?.length) return interaction.reply({content:"⌛ This game has expired.",ephemeral:true}).catch(()=>{});
+      cookieClaimed.add(interaction.message.id);
+      await interaction.deferReply({ephemeral:true}).catch(()=>{});
+      const info = await fetchScriptById(sid);
+      if (!info || String(info.ownerId) !== ownerId) { cookieClaimed.delete(interaction.message.id); return interaction.editReply({content:"❌ Script ownership could not be verified."}).catch(()=>{}); }
+      if (interaction.message?.components?.length === 0) return interaction.editReply({content:"⌛ This game has expired."}).catch(()=>{});
+      const durationMs = Number(durationText);
+      if (durationText && (!Number.isSafeInteger(durationMs) || durationMs < 0 || durationMs > 100 * 365.25 * 86400000)) { cookieClaimed.delete(interaction.message.id); return interaction.editReply({content:"❌ This game's access duration is invalid."}).catch(()=>{}); }
+      const expiry = durationMs > 0 ? new Date(Date.now()+durationMs).toISOString() : null;
+      const keys = readKeys();
+      if (interaction.message?.components?.length === 0) return interaction.editReply({content:"⌛ This game has expired."}).catch(()=>{});
+      keys.push({key:generateKey(),hwid:null,userId:String(interaction.user.id),username:interaction.user.username,scriptId:String(sid),redeemedAt:new Date().toISOString(),expiry,createdAt:new Date().toISOString(),createdBy:String(ownerId),directAccess:true});
+      writeKeys(keys);
+      await interaction.message.edit({components:[]}).catch(()=>{});
+      return interaction.editReply({content:`🍪 You won access to **${info.name}**! Use Get Script on its panel.`}).catch(()=>{});
+    }
+    if (interaction.isButton() && interaction.customId.startsWith("mobile_copy:")) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      const scriptId = interaction.customId.split(":")[1];
+      try {
+        let freeMode = false;
+        const info = await fetchScriptById(scriptId);
+        if (!info || info.enabled === false) return interaction.editReply({ content: "❌ This script is unavailable." }).catch(() => {});
+        try {
+          const r = await axios.get(`${CONFIG.apiBase}/api/freemode/${interaction.guildId}/${scriptId}`, { headers: internalHeaders, timeout: 4000 });
+          freeMode = r.data.freeMode === true;
+        } catch { freeMode = !!(readConfig()[interaction.guildId]?.freeMode?.[scriptId]); }
+        let loader;
+        if (freeMode) loader = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
+        else {
+          const access = readKeys().find(k => String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId) && (!k.expiry || new Date(k.expiry) >= new Date()));
+          if (!access) return interaction.editReply({ content: "❌ You don't have access to this script." }).catch(() => {});
+          loader = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
+        }
+        return interaction.editReply({ content: loader }).catch(() => {});
+      } catch (e) { return interaction.editReply({ content: "❌ Failed to get script." }).catch(() => {}); }
+    }
     if (interaction.isButton()) {
       const customId = interaction.customId;
 
@@ -1207,22 +1291,18 @@ async function handleInteraction(interaction) {
 
           if (isFreeMode) {
             const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
-            return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
+            return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mobile_copy:${scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
           }
 
           const keys = readKeys();
-          const validKey = keys.find(k => String(k.userId) === String(interaction.user.id) && k.scriptId === scriptId);
+          const validKey = keys.find(k => String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId) && (!k.expiry || new Date(k.expiry) >= new Date()));
 
           if (!validKey) {
-            return interaction.editReply({ content: "❌ You don't have a key for this script!" }).catch(() => {});
-          }
-
-          if (validKey.expiry && new Date(validKey.expiry) < new Date()) {
-            return interaction.editReply({ content: "❌ Your key has expired!" }).catch(() => {});
+            return interaction.editReply({ content: "❌ You don't have an active key for this script!" }).catch(() => {});
           }
 
           const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
-          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
+          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mobile_copy:${scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
@@ -1253,7 +1333,7 @@ async function handleInteraction(interaction) {
           if (!buyerRoleId) return interaction.editReply({ content: "❌ Buyer role has not been set for this script!" }).catch(() => {});
 
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id));
+          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id) && !k.directAccess);
           if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have a key!" }).catch(() => {});
 
           if (scriptId) {
@@ -1309,7 +1389,7 @@ async function handleInteraction(interaction) {
         try {
           const scriptId = customId.includes(":") ? customId.split(":")[1] : null;
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id));
+          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id) && !k.directAccess);
           if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have any active key!" }).catch(() => {});
 
           const relevantKeys = scriptId ? userKeys.filter(k => k.scriptId === scriptId) : userKeys;
@@ -1723,6 +1803,12 @@ async function handleInteraction(interaction) {
     }
 
     // ==================== SLASH COMMANDS ====================
+    if (interaction.isAutocomplete() && interaction.commandName === "cookiegame") {
+      const scripts = await getScriptsByOwner(interaction.user.id);
+      const q = interaction.options.getFocused().toLowerCase();
+      await interaction.respond(scripts.filter(x => String(x.ownerId) === String(interaction.user.id) && x.name.toLowerCase().includes(q)).slice(0,25).map(x => ({name:x.name.slice(0,100), value:String(x.id)}))).catch(()=>{});
+      return;
+    }
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
 
@@ -1785,7 +1871,7 @@ async function handleInteraction(interaction) {
             const embed = new EmbedBuilder()
               .setTitle("👑 Premium Granted")
               .setDescription(`<@${targetUser.id}> has been granted **Kyperum Premium**!`)
-              .setColor(0xFFD700)
+              .setColor(0x22C55E)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
                 { name: "🆔 ID", value: targetUser.id, inline: true },
@@ -1793,7 +1879,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
                 { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
               )
-              .setFooter({ text: "Kyperum 👑" })
+              .setFooter({ text: "Kyperum" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1883,7 +1969,7 @@ async function handleInteraction(interaction) {
 
             const embed = new EmbedBuilder()
               .setTitle("👑 Premium Status")
-              .setColor(isExpired ? 0xFF4D4D : 0xFFD700)
+              .setColor(0x22C55E)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
                 { name: "🆔 ID", value: targetUser.id, inline: true },
@@ -1891,7 +1977,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
               )
-              .setFooter({ text: "Kyperum 👑" })
+              .setFooter({ text: "Kyperum" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1930,8 +2016,8 @@ async function handleInteraction(interaction) {
             `3. Pay and receive a **Premium key** from staff\n` +
             `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
           )
-          .setColor(0xFFD700)
-          .setFooter({ text: "Kyperum 👑" })
+          .setColor(0x22C55E)
+          .setFooter({ text: "Kyperum" })
           .setTimestamp();
 
         const row = new ActionRowBuilder().addComponents(
@@ -2157,6 +2243,28 @@ async function handleInteraction(interaction) {
         }
       }
 
+      if (commandName === "cookiegame") {
+        if (!interaction.guild || !interaction.channel) return interaction.reply({content:"❌ Use this command in a server channel.",ephemeral:true});
+        const sid = interaction.options.getString("script");
+        const info = await fetchScriptById(sid);
+        if (!info || String(info.ownerId) !== String(interaction.user.id) || info.enabled === false) return interaction.reply({content:"❌ Choose an enabled script that you own.",ephemeral:true});
+        const raw = (interaction.options.getString("duration") || "0").trim().toLowerCase();
+        let ms = null;
+        if (raw !== "0" && raw !== "lifetime") {
+          const m = raw.match(/^(\d+)(m|h|d|w|mo|y)$/);
+          if (!m || !Number.isSafeInteger(Number(m[1])) || Number(m[1]) < 1) return interaction.reply({content:"❌ Invalid duration. Use 1m, 1h, 1d, 1w (one month), 1y or 0 for lifetime.",ephemeral:true});
+          ms = Number(m[1]) * ({m:60000,h:3600000,d:86400000,w:2592000000,mo:2592000000,y:31536000000}[m[2]]);
+          if (!Number.isSafeInteger(ms) || ms > 100 * 365.25 * 86400000) return interaction.reply({content:"❌ Maximum access duration is 100 years.",ephemeral:true});
+        }
+        await interaction.deferReply({ephemeral:true});
+        const gameMsg = await interaction.channel.send({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`A cookie appears after the countdown!\nScript: **${info.name}**`).setFooter({text:"Starting…"})]});
+        await interaction.editReply({content:"✅ Cookie game started."});
+        for (let n=10;n>=0;n--) { await gameMsg.edit({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`A cookie appears after the countdown!\nScript: **${info.name}**`).setFooter({text:`${n}…`})]}).catch(()=>{}); if(n) await new Promise(r=>setTimeout(r,1000)); }
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookie_claim:${sid}:${interaction.user.id}:${ms || 0}`).setLabel(`Click on the cookie to win — ${info.name}`.slice(0,80)).setEmoji("🍪").setStyle(ButtonStyle.Success));
+        await gameMsg.edit({embeds:[new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game").setDescription(`Click on the cookie to win (**${info.name}**)`).setFooter({text:"First click wins"})],components:[row]}).catch(()=>{});
+        return;
+      }
+
       if (commandName === "setwebhook") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
@@ -2171,6 +2279,15 @@ async function handleInteraction(interaction) {
             }).catch(() => {});
           }
 
+          let noticeWarning = "";
+          try {
+            let ch = interaction.guild.channels.cache.find(c => c.name === "kyperum-regesitro" && c.type === ChannelType.GuildText);
+            if (!ch) {
+              if (!interaction.guild.members.me.permissions.has(PermissionFlagsBits.ManageChannels)) throw new Error("missing permission");
+              ch = await interaction.guild.channels.create({ name: "kyperum-regesitro", type: ChannelType.GuildText });
+            }
+            const cfg = readConfig(); cfg[interaction.guildId] = cfg[interaction.guildId] || {}; cfg[interaction.guildId].kyperumRegistroChannelId = ch.id; writeConfig(cfg);
+          } catch (e) { noticeWarning = "\n⚠️ The webhook was configured, but #kyperum-regesitro could not be created (check Manage Channels permission)."; }
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
@@ -2180,7 +2297,7 @@ async function handleInteraction(interaction) {
               { headers: internalHeaders, timeout: 8000 }
             );
             return interaction.editReply({
-              content: `✅ Webhook set for script **${myScripts[0].name}**!\nYou will receive a notification every time the script is executed.`
+              content: `✅ Webhook set for script **${myScripts[0].name}**!\nYou will receive a notification every time the script is executed.${noticeWarning}`
             }).catch(() => {});
           }
 
@@ -2647,7 +2764,7 @@ async function handleInteraction(interaction) {
           const embed = new EmbedBuilder()
             .setTitle(`👤 User Info: ${targetUser.username}`)
             .setThumbnail(targetUser.displayAvatarURL())
-            .setColor(0xFFD700)
+            .setColor(0x22C55E)
             .addFields(
               { name: "📛 User", value: `<@${targetUser.id}>`, inline: true },
               { name: "🆔 ID", value: targetUser.id, inline: true },
@@ -2657,7 +2774,7 @@ async function handleInteraction(interaction) {
               { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
               { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
             )
-            .setFooter({ text: "Kyperum 👑" })
+            .setFooter({ text: "Kyperum" })
             .setTimestamp();
 
           return interaction.editReply({ embeds: [embed] }).catch(() => {});

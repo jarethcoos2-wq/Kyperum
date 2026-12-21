@@ -170,15 +170,15 @@ module.exports = function createExtras(ctx) {
         }
 
         const embed = new EmbedBuilder()
-          .setTitle("👑 Premium Key(s) Created")
-          .setColor(0xFFD700)
+          .setTitle("Premium Key(s) Created")
+          .setColor(0x22C55E)
           .setDescription(data.keys.map(k => `\`${k}\``).join("\n"))
           .addFields(
             { name: "⏱️ Duration", value: parsed.label, inline: true },
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kingmor 👑" })
+          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
