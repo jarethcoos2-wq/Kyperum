@@ -1491,6 +1491,7 @@ function requireInternalSecret(req, res, next) {
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/jpeg" href="/kyperum-logo.jpg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="icon" href="/favicon.ico">
@@ -1550,11 +1551,16 @@ button,input,textarea{font-family:inherit}
 .nav{position:sticky;top:0;z-index:50;background:rgba(7,6,8,.72);backdrop-filter:blur(20px) saturate(140%);border-bottom:1px solid var(--line)}
 .nav-in{display:flex;align-items:center;gap:28px;height:68px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:-.4px;font-family:'Sora',sans-serif}
-.brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:17px;background:var(--grad-brand);color:#1a1100;box-shadow:0 4px 18px rgba(22,163,74,.35);font-weight:800}
+.brand-logo{width:56px;height:34px;object-fit:contain;border-radius:5px;background:#000;display:block}
 .nav-links{display:flex;gap:2px;margin-left:8px;flex:1}
 .nav-links a{padding:9px 15px;border-radius:10px;font-size:14px;color:var(--mute);font-weight:500;transition:color .18s,background .18s;position:relative}
 .nav-links a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
 .nav-links a.on{color:var(--brand);background:rgba(34,197,94,.08)}
+.owner-nav{display:flex;align-items:center;gap:4px;margin:-2px 0 7px 185px;padding-top:5px;border-top:1px solid var(--line)}
+.owner-nav span,.owner-links-mobile span{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--mute2);padding:0 8px}
+.owner-nav a{padding:5px 10px;border-radius:8px;font-size:12px;color:var(--mute);font-weight:600}
+.owner-nav a:hover,.owner-links-mobile a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.owner-links-mobile{display:none}
 .nav-right{display:flex;align-items:center;gap:12px}
 .avatar{width:33px;height:33px;border-radius:50%;border:2px solid var(--line2);box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .burger{display:none;background:none;border:1px solid var(--line2);color:var(--ink);width:40px;height:40px;border-radius:11px;font-size:18px;cursor:pointer;transition:border-color .15s}
@@ -1562,9 +1568,13 @@ button,input,textarea{font-family:inherit}
 @media(max-width:860px){
  .burger{display:block;margin-left:auto}
  .nav-links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;background:var(--bg2);border-bottom:1px solid var(--line);padding:10px 16px 16px;margin:0;box-shadow:var(--shadow-md)}
- .nav-links.open{display:flex}
+ .nav-links.open{display:flex;max-height:calc(100vh - 76px);overflow-y:auto}
  .nav-right .uname{display:none}
+ .nav-right .badge{display:none}
  .nav-right{margin-left:0}
+ .owner-nav{display:none}
+ .owner-links-mobile{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+ .owner-links-mobile a{padding:9px 15px;border-radius:10px;font-size:14px;color:var(--mute);font-weight:500}
 }
 
 /* ===== BUTTONS ===== */
@@ -1755,8 +1765,7 @@ function page({ req, title, active, body, script, bare }) {
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "💎 Premium" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
-       <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
-       <a class="btn btn-ghost btn-sm" href="/profile">Perfil</a>`
+       <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>`
     : `<a class="btn btn-gold btn-sm" href="/login">Login with Discord</a>`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1770,22 +1779,23 @@ ${FONTS}
 <style>${CSS}</style>
 </head>
 <body>
-<header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/"><i>K</i>Kyperum</a>
+<header class="nav"><div class="wrap">
+ <div class="nav-in">
+  <a class="brand" href="/"><img class="brand-logo" src="/kyperum-logo.jpg" alt="Kyperum logo">Kyperum</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
+    ${link("/dashboard", "Script", "dashboard")}
+    ${link("/obf", "Protect Script", "obf")}
     ${link("/pricing", "Pricing", "pricing")}
     ${link("/redeem", "Redeem Key", "redeem")}
-    ${user ? link("/profile", "Perfil", "profile") : ""}
-    ${link("/dashboard", "Dashboard", "dashboard")}
-    ${link("/obf", "OBF Script", "obf")}
-    ${isAdminUser ? link("/admin/sources", "🧙 Player", "sources") : ""}
-    ${isAdminUser ? link("/admin/secret-admins", "🥷 Secret Admins", "secret-admins") : ""}
-    ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
+    ${user ? link("/profile", "Perfil", "profile") : ""}
+    ${isAdminUser ? `<div class="owner-links-mobile"><span>OWNER</span>${link("/admin/sources", "🧙 Player", "sources")}${link("/admin/secret-admins", "🥷 Secret Admins", "secret-admins")}${link("/admin/dashboard", "🛡️ Admin", "admin")}</div>` : ""}
   </nav>
   <div class="nav-right">${right}</div>
+ </div>
+ ${isAdminUser ? `<nav class="owner-nav" aria-label="Owner"><span>OWNER</span>${link("/admin/sources", "🧙 Player", "sources")}${link("/admin/secret-admins", "🥷 Secret Admins", "secret-admins")}${link("/admin/dashboard", "🛡️ Admin", "admin")}</nav>` : ""}
 </div></header>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
@@ -1875,7 +1885,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "Kyperum — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kyperum</div>
+      <div class="brand" style="justify-content:center;margin-bottom:18px"><img class="brand-logo" src="/kyperum-logo.jpg" alt="Kyperum logo">Kyperum</div>
       <h1>Log in to Kyperum</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
@@ -2072,7 +2082,7 @@ app.get("/select-bot", (req, res) => {
   const body = `
 <main class="wrap center">
   <div class="card bot-pick-card">
-    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>K</i>Kyperum</div>
+    <div class="brand" style="justify-content:center;margin-bottom:8px"><img class="brand-logo" src="/kyperum-logo.jpg" alt="Kyperum logo">Kyperum</div>
     <h1 style="text-align:center">Choose your bot</h1>
     <p style="text-align:center;margin-bottom:28px">Select which bot you want to use. Server counts update automatically when each bot is online.</p>
 
