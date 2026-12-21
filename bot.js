@@ -1069,6 +1069,11 @@ const commands = [
     .setName("cookiegame")
     .setDescription("Create a Cookie Game to grant direct script access to the winner")
     .addStringOption(o =>
+      o.setName("script")
+        .setDescription("Script ID or exact script name")
+        .setRequired(true)
+    )
+    .addStringOption(o =>
       o.setName("duration")
         .setDescription("Winner access: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
         .setRequired(false)
@@ -1125,14 +1130,14 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("👑").setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
   );
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
   );
   const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Get Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
   );
 
   await channel.send({ embeds: [embed], components: [row1, row2, row3] });
@@ -1231,8 +1236,15 @@ async function handleCookieGameClick(interaction) {
       }).catch(() => {});
     }
 
-    const loaderUrl = `${CONFIG.apiBase}/api/loader/${game.scriptId}.lua?cookie=${encodeURIComponent(result.data.token)}`;
-    return interaction.editReply({ content: `🏆 Ganaste **${game.scriptName}**.\nAcceso: **${formatCookieDuration(game.durationMs)}**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
+    const token = String(result.data.token || "");
+    const panelRows = [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`cookie_get_stats:${token}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`cookie_get_script:${token}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
+    )];
+    return interaction.editReply({
+      content: `🏆 Ganaste **${game.scriptName}**.\nAcceso: **${formatCookieDuration(game.durationMs)}**\n\nUsa el panel de funciones; no necesitas una key.`,
+      components: panelRows
+    }).catch(() => {});
   } catch (err) {
     game.claiming = false;
     console.error(`❌ Cookie Game grant failed: ${describeAxiosError(err)}`);
@@ -1334,6 +1346,38 @@ async function handleInteraction(interaction) {
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
+        }
+      }
+
+      if (customId.startsWith("cookie_get_script:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const token = customId.slice("cookie_get_script:".length);
+          const access = await axios.get(`${CONFIG.apiBase}/api/cookiegame/access`, {
+            params: { token, userId: interaction.user.id }, headers: internalHeaders, timeout: 8000
+          });
+          if (!access.data?.valid) return interaction.editReply({ content: "❌ Tu acceso Cookie Game expiró o no es válido." }).catch(() => {});
+          const loaderUrl = `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?cookie=${encodeURIComponent(token)}`;
+          return interaction.editReply({ content: `📜 **Get Script**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ cookie_get_script failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ No se pudo obtener el script con tu acceso Cookie Game." }).catch(() => {});
+        }
+      }
+
+      if (customId.startsWith("cookie_get_stats:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const token = customId.slice("cookie_get_stats:".length);
+          const access = await axios.get(`${CONFIG.apiBase}/api/cookiegame/access`, {
+            params: { token, userId: interaction.user.id }, headers: internalHeaders, timeout: 8000
+          });
+          if (!access.data?.valid) return interaction.editReply({ content: "❌ Tu acceso Cookie Game expiró o no es válido." }).catch(() => {});
+          const expiry = access.data.expiry ? new Date(access.data.expiry).toLocaleString() : "Permanente";
+          return interaction.editReply({ content: `📊 **Stats**\n\n• Script: **${access.data.scriptName || access.data.scriptId}**\n• Acceso: ✅ Activo\n• Expira: **${expiry}**\n• Key: No requerida (Cookie Game)` }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ cookie_get_stats failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ No se pudieron obtener las estadísticas del acceso." }).catch(() => {});
         }
       }
 
@@ -2288,11 +2332,12 @@ async function handleInteraction(interaction) {
           if (durationMs === undefined) {
             return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo` o `1y`. Sin duración = permanente." }).catch(() => {});
           }
+          const requestedScript = interaction.options.getString("script", true).trim();
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-          const select = new StringSelectMenuBuilder()
-            .setCustomId(`cookiegame_select:${durationMs || 0}`).setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
-          return interaction.editReply({ content: "Selecciona el script para el Cookie Game:", components: [new ActionRowBuilder().addComponents(select)] }).catch(() => {});
+          const script = myScripts.find(s => String(s.id) === requestedScript || String(s.name).toLowerCase() === requestedScript.toLowerCase());
+          if (!script) return interaction.editReply({ content: "❌ Script no encontrado o no te pertenece. Usa el ID o el nombre exacto del script." }).catch(() => {});
+          return createCookieGameFromInteraction(interaction, script, durationMs);
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ Failed to create Cookie Game." }).catch(() => {});

@@ -2714,6 +2714,17 @@ app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
   res.json({ success: true, token });
 });
 
+app.get("/api/cookiegame/access", requireInternalSecret, (req, res) => {
+  const token = String(req.query.token || "");
+  const userId = String(req.query.userId || "");
+  const entry = readBotConfig().cookieAccess?.[token];
+  if (!entry || String(entry.userId) !== userId) return res.json({ valid: false });
+  if (entry.expiry && new Date(entry.expiry) <= new Date()) return res.json({ valid: false });
+  const script = readDB().find(s => String(s.id) === String(entry.scriptId));
+  if (!script) return res.json({ valid: false });
+  res.json({ valid: true, scriptId: String(entry.scriptId), scriptName: script.name, expiry: entry.expiry || null });
+});
+
 // ==================== LOADER ENDPOINT ====================
 
 app.get("/api/loader/:id.lua", (req, res) => {
