@@ -20,46 +20,17 @@ const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
 
-// ==================== MULTI-BOT CONFIG ====================
-// Bot 1: BOT_TOKEN atau BOT_TOKEN_1 + DISCORD_CLIENT_ID / DISCORD_CLIENT_ID_1
-// Bot 2: BOT_TOKEN_2 + DISCORD_CLIENT_ID_2 (opsional, fallback ke DISCORD_CLIENT_ID)
-const BOTS = [];
+// ==================== SINGLE-BOT CONFIG ====================
+// Configure one Discord application in Railway: BOT_TOKEN (or legacy BOT_TOKEN_1)
+const BOT_CONFIG = {
+  id: "1",
+  name: "Kyperum",
+  token: process.env.BOT_TOKEN || process.env.BOT_TOKEN_1,
+  clientId: process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370"
+};
 
-if (process.env.BOT_TOKEN || process.env.BOT_TOKEN_1) {
-  BOTS.push({
-    id: "1",
-    name: "Bot-1",
-    token: process.env.BOT_TOKEN || process.env.BOT_TOKEN_1,
-    clientId: process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370"
-  });
-}
-if (process.env.BOT_TOKEN_2) {
-  BOTS.push({
-    id: "2",
-    name: "Bot-2",
-    token: process.env.BOT_TOKEN_2,
-    clientId: process.env.DISCORD_CLIENT_ID_2 || process.env.DISCORD_CLIENT_ID || "1555752792113811506"
-  });
-}
-if (process.env.BOT_TOKEN_3) {
-  BOTS.push({
-    id: "3",
-    name: "Bot-3",
-    token: process.env.BOT_TOKEN_3,
-    clientId: process.env.DISCORD_CLIENT_ID_3 || ""
-  });
-}
-if (process.env.BOT_TOKEN_4) {
-  BOTS.push({
-    id: "4",
-    name: "Bot-4",
-    token: process.env.BOT_TOKEN_4,
-    clientId: process.env.DISCORD_CLIENT_ID_4 || ""
-  });
-}
-
-if (BOTS.length === 0) {
-  console.error("❌ FATAL: Set at least BOT_TOKEN / BOT_TOKEN_1 (optional: BOT_TOKEN_2/3/4)!");
+if (!BOT_CONFIG.token) {
+  console.error("❌ FATAL: Set BOT_TOKEN in Railway (legacy BOT_TOKEN_1 is also accepted).");
   process.exit(1);
 }
 
@@ -77,7 +48,7 @@ if (missing.length > 0) {
 }
 
 CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
-console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
+console.log("🚀 Starting the Kyperum Discord bot...");
 
 // Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
 const OWNER_ID = "1485940617342353594";
@@ -313,7 +284,7 @@ function premiumRequiredReply(commandName, extraNote) {
   const embed = new EmbedBuilder()
     .setTitle("👑 Premium Feature")
     .setDescription(
-      `The command \`/${commandName}\` is only available for **Kingmor Premium** users.\n\n` +
+      `The command \`/${commandName}\` is only available for **Kyperum Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
@@ -332,7 +303,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
     )
     .setColor(0xFFD700)
-    .setFooter({ text: "Kingmor 👑" });
+    .setFooter({ text: "Kyperum 👑" });
 
   if (extraNote) embed.addFields({ name: "ℹ️ Note", value: extraNote });
 
@@ -780,7 +751,7 @@ const createExtras = function createExtras(ctx) {
       if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
         // Only the admin user id from server.js (OWNER_ID)
         if (String(interaction.user.id) !== String(OWNER_ID)) {
-          await interaction.reply({ content: "❌ This command is restricted to the Kingmor admin only.", ephemeral: true }).catch(() => {});
+          await interaction.reply({ content: "❌ This command is restricted to the Kyperum admin only.", ephemeral: true }).catch(() => {});
           return true;
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -818,7 +789,7 @@ const createExtras = function createExtras(ctx) {
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kingmor" })
+          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -936,7 +907,7 @@ const createExtras = function createExtras(ctx) {
         return true;
       }
     } catch (err) {
-      console.error("❌ kingmor-extras error:", err);
+      console.error("❌ Kyperum-extras error:", err);
       try {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply({ content: "❌ Something went wrong. Please try again.", components: [] });
@@ -1026,7 +997,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("deletescript")
-    .setDescription("Delete your script from Kingmor"),
+    .setDescription("Delete your script from Kyperum"),
 
   new SlashCommandBuilder()
     .setName("freemode")
@@ -1142,7 +1113,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     .setTitle(title)
     .setDescription(description)
     .setColor(0xFFD700)
-    .setFooter({ text: `Kingmor 👑 • ${scriptName}` })
+    .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
     .setTimestamp();
 
   const row1 = new ActionRowBuilder().addComponents(
@@ -1813,7 +1784,7 @@ async function handleInteraction(interaction) {
 
             const embed = new EmbedBuilder()
               .setTitle("👑 Premium Granted")
-              .setDescription(`<@${targetUser.id}> has been granted **Kingmor Premium**!`)
+              .setDescription(`<@${targetUser.id}> has been granted **Kyperum Premium**!`)
               .setColor(0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
@@ -1822,7 +1793,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
                 { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
               )
-              .setFooter({ text: "Kingmor 👑" })
+              .setFooter({ text: "Kyperum 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1920,7 +1891,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
               )
-              .setFooter({ text: "Kingmor 👑" })
+              .setFooter({ text: "Kyperum 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1938,7 +1909,7 @@ async function handleInteraction(interaction) {
         const statusText = premium ? "✅ **You are Premium!**" : "🆓 You are currently on the Free plan.";
 
         const embed = new EmbedBuilder()
-          .setTitle("👑 Kingmor Premium")
+          .setTitle("👑 Kyperum Premium")
           .setDescription(
             `${statusText}\n\n` +
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
@@ -1960,7 +1931,7 @@ async function handleInteraction(interaction) {
             `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
           )
           .setColor(0xFFD700)
-          .setFooter({ text: "Kingmor 👑" })
+          .setFooter({ text: "Kyperum 👑" })
           .setTimestamp();
 
         const row = new ActionRowBuilder().addComponents(
@@ -2686,7 +2657,7 @@ async function handleInteraction(interaction) {
               { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
               { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
             )
-            .setFooter({ text: "Kingmor 👑" })
+            .setFooter({ text: "Kyperum 👑" })
             .setTimestamp();
 
           return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -2709,9 +2680,9 @@ process.on("unhandledRejection", (error) => {
   console.error("❌ Unhandled rejection:", error);
 });
 
-// ==================== START ALL BOTS ====================
-async function startAllBots() {
-  console.log(`🚀 Starting ${BOTS.length} bot(s)...`);
+// ==================== START SINGLE BOT ====================
+async function startBot() {
+  console.log("🚀 Starting one Discord bot...");
   console.log(`📦 Loading shared data from server (PostgreSQL)...`);
   await initStoreFromServer();
   // Soft refresh cache periodically (does not wipe — only replaces after successful pull)
@@ -2739,21 +2710,16 @@ async function startAllBots() {
     }
   }, 5 * 60 * 1000);
 
-  for (const botConfig of BOTS) {
-    const client = new Client({
-      intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
-    });
-    clients.push(client);
-    attachClientHandlers(client, botConfig);
+  const botConfig = BOT_CONFIG;
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  });
+  clients.push(client);
+  attachClientHandlers(client, botConfig);
 
-    // Attach the big interactionCreate handler (defined below in original code)
-    // We re-bind it after the handler is defined by moving the listener registration here is hard;
-    // so we will register it right after the original client.on("interactionCreate"...) is replaced.
-    client.login(botConfig.token).catch(err => {
-      console.error(`❌ [${botConfig.name}] Login failed:`, err.message);
-    });
-  }
+  client.login(botConfig.token).catch(err => {
+    console.error(`❌ [${botConfig.name}] Login failed:`, err.message);
+  });
 }
 
-// Note: interactionCreate is still attached later; we will fix that next.
-startAllBots();
+startBot();

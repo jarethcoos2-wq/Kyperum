@@ -1,7 +1,7 @@
 {
-  "name": "kingmor",
+  "name": "kyperum",
   "version": "2.1.0",
-  "description": "Kingmor - Lua protection system with multi Discord bot support",
+  "description": "Kyperum - Lua protection with a single Discord bot",
   "main": "server.js",
   "scripts": {
     "start": "node server.js & node bot.js",
