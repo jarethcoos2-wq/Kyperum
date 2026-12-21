@@ -285,10 +285,10 @@ async function getPlanInfo(userId) {
 
 function premiumRequiredReply(commandName, extraNote) {
   const embed = new EmbedBuilder()
-    .setTitle("👑 Premium Feature")
+    .setTitle("⚡ Ultra Premium Feature")
     .setDescription(
-      `The command \`/${commandName}\` is only available for **Kyperum Premium** users.\n\n` +
-      `**Why upgrade?**\n` +
+      `The command \`/${commandName}\` is only available for **Kyperum Ultra Premium** users.\n\n` +
+      `**Why upgrade to Ultra?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
       `• 🎮 \`/freemode\` — enable free mode on your scripts\n` +
@@ -312,7 +312,7 @@ function premiumRequiredReply(commandName, extraNote) {
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setLabel("💎 Buy Premium")
+      .setLabel("⚡ Buy Ultra Premium")
       .setStyle(ButtonStyle.Link)
       .setURL(PREMIUM_INFO.discord)
   );
@@ -973,7 +973,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("blacklistrole")
-    .setDescription("[PREMIUM] Blacklist a role from using scripts")
+    .setDescription("[ULTRA PREMIUM] Blacklist a role from using scripts")
     .addRoleOption(o => o.setName("role").setDescription("Role to blacklist").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
 
@@ -1004,7 +1004,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("freemode")
-    .setDescription("[PREMIUM] Enable or disable free mode for a script"),
+    .setDescription("[ULTRA PREMIUM] Enable or disable free mode for a script"),
 
   new SlashCommandBuilder()
     .setName("resethwid")
@@ -1013,12 +1013,12 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("resethwiduser")
-    .setDescription("[PREMIUM] Reset HWID for a specific user on a specific script")
+    .setDescription("[ULTRA PREMIUM] Reset HWID for a specific user on a specific script")
     .addUserOption(o => o.setName("user").setDescription("Target user").setRequired(true)),
 
   new SlashCommandBuilder()
     .setName("cooldownhwid")
-    .setDescription("[PREMIUM] Set custom HWID reset cooldown for a script")
+    .setDescription("[ULTRA PREMIUM] Set custom HWID reset cooldown for a script")
     .addStringOption(o =>
       o.setName("cooldown")
         .setDescription("Cooldown duration (e.g. 30m, 1h, 6h, 1d, 3d)")
@@ -2033,7 +2033,7 @@ async function handleInteraction(interaction) {
           .setDescription(
             `${statusText}\n\n` +
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
-            `**Unlock Premium features:**\n` +
+            `**Unlock Ultra Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
             `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
             `• 🎮 \`/freemode\` — Enable free mode on your scripts\n` +
@@ -2250,9 +2250,9 @@ async function handleInteraction(interaction) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
 
-        const isPrem = await checkPremium(interaction.user.id);
-        if (!isPrem) {
-          return interaction.reply(premiumRequiredReply("freemode", "Free users cannot use `/freemode`. Upgrade to Premium to enable free mode on your scripts.")).catch(() => {});
+        const isUltra = await checkUltra(interaction.user.id);
+        if (!isUltra) {
+          return interaction.reply(premiumRequiredReply("freemode", "Only Ultra Premium users can use `/freemode`.")).catch(() => {});
         }
 
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -2336,8 +2336,8 @@ async function handleInteraction(interaction) {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
-        const premium = await checkPremium(interaction.user.id);
-        if (!premium) {
+        const ultra = await checkUltra(interaction.user.id);
+        if (!ultra) {
           return interaction.reply(premiumRequiredReply("cooldownhwid")).catch(() => {});
         }
 
@@ -2386,8 +2386,8 @@ async function handleInteraction(interaction) {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
-        const premium = await checkPremium(interaction.user.id);
-        if (!premium) {
+        const ultra = await checkUltra(interaction.user.id);
+        if (!ultra) {
           return interaction.reply(premiumRequiredReply("resethwiduser")).catch(() => {});
         }
 
@@ -2511,8 +2511,8 @@ async function handleInteraction(interaction) {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
-        const isPrem = await checkPremium(interaction.user.id);
-        if (!isPrem) {
+        const isUltra = await checkUltra(interaction.user.id);
+        if (!isUltra) {
           return interaction.reply(premiumRequiredReply("blacklistrole")).catch(() => {});
         }
 
@@ -2575,12 +2575,12 @@ async function handleInteraction(interaction) {
           }
 
           if (targetRole) {
-            const isPrem = await checkPremium(interaction.user.id);
-            if (!isPrem) {
+            const isUltra = await checkUltra(interaction.user.id);
+            if (!isUltra) {
               return interaction.editReply({
-                content: "❌ Unblacklisting **roles** is a Premium feature.\nYou can still unblacklist users on the Free plan.",
+                content: "❌ Unblacklisting **roles** is an Ultra Premium feature.\nYou can still unblacklist users on the Free plan.",
                 components: [new ActionRowBuilder().addComponents(
-                  new ButtonBuilder().setLabel("💎 Buy Premium").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
+                  new ButtonBuilder().setLabel("⚡ Buy Ultra Premium").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
                 )]
               }).catch(() => {});
             }
