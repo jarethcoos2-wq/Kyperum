@@ -117,22 +117,25 @@ async function pushStore(name, data) {
   );
 }
 
-function queuePush(name, data) {
+function queuePush(name, data, { rejectOnError = false } = {}) {
   // Never push while not hydrated — prevents wiping PostgreSQL with empty cache on boot failure
   if (!storeHydrated) {
     console.warn(`⚠️  Skip persist ${name}: store not hydrated from server yet`);
-    return Promise.resolve();
+    return rejectOnError
+      ? Promise.reject(new Error(`Store ${name} is not hydrated; persistence is disabled`))
+      : Promise.resolve();
   }
-  storeWriteChain = storeWriteChain
-    .then(() => pushStore(name, data))
-    .catch((err) => console.error(`❌ Failed to persist ${name}:`, err.response?.data || err.message));
-  return storeWriteChain;
+  const write = storeWriteChain.then(() => pushStore(name, data));
+  storeWriteChain = write.catch((err) => {
+    console.error(`❌ Failed to persist ${name}:`, err.response?.data || err.message);
+  });
+  return rejectOnError ? write : storeWriteChain;
 }
 
 function readKeys() { return Array.isArray(storeCache.keys) ? storeCache.keys : []; }
 function isActiveScriptAccess(key, userId, scriptId = null) {
   if (!key || String(key.userId) !== String(userId)) return false;
-  if (scriptId != null && String(key.scriptId) !== String(scriptId)) return false;
+  if (scriptId != null && String(key.scriptId || "").trim() !== String(scriptId).trim()) return false;
   if (!key.expiry) return true;
   const expiry = Date.parse(key.expiry);
   return Number.isFinite(expiry) && expiry >= Date.now();
@@ -140,8 +143,8 @@ function isActiveScriptAccess(key, userId, scriptId = null) {
 function normalizeKeyRecords(data) {
   return Array.isArray(data) ? data.map((k) => ({
     ...k,
-    key: String(k.key || "").toLowerCase().trim(),
-    scriptId: k.scriptId != null ? String(k.scriptId) : k.scriptId,
+    key: String(k.key || "").replace(/[\u200B-\u200D\uFEFF]/g, "").toLowerCase().trim(),
+    scriptId: k.scriptId != null ? String(k.scriptId).trim() : k.scriptId,
     userId: k.userId != null ? String(k.userId) : k.userId,
   })) : [];
 }
@@ -221,8 +224,16 @@ async function refreshKeysFromServer() {
 }
 function writeKeys(data) {
   const keys = normalizeKeyRecords(data);
+  if (!storeHydrated) return queuePush("keys", keys, { rejectOnError: true });
+  const previous = storeCache.keys;
   storeCache.keys = keys;
-  return queuePush("keys", keys);
+  return queuePush("keys", keys, { rejectOnError: true }).catch(async (err) => {
+    if (storeCache.keys === keys) {
+      const latest = await refreshKeysFromServer();
+      if (!latest) storeCache.keys = previous;
+    }
+    throw err;
+  });
 }
 
 function readConfig() {
@@ -282,14 +293,7 @@ async function initStoreFromServer() {
           }
         }
 
-        if (name === "keys" && Array.isArray(data)) {
-          data = data.map((k) => ({
-            ...k,
-            key: String(k.key || "").toLowerCase().trim(),
-            scriptId: k.scriptId != null ? String(k.scriptId) : k.scriptId,
-            userId: k.userId != null ? String(k.userId) : k.userId,
-          }));
-        }
+        if (name === "keys") data = normalizeKeyRecords(data);
         storeCache[name] = data ?? fallback;
         console.log(`✅ Store loaded: ${name}`);
       }

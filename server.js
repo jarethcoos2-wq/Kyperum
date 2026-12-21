@@ -255,33 +255,46 @@ function readJSON(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
 }
 
-function queueStoreWrite(key, data) {
-  memoryStore[key] = data;
-  dbWriteQueue = dbWriteQueue
+function queueStoreWrite(key, data, { rejectOnError = false } = {}) {
+  if (!databaseReady) {
+    const err = new Error("PostgreSQL is not ready; store write rejected");
+    console.error(`❌ PostgreSQL write skipped for ${key}:`, err.message);
+    return rejectOnError ? Promise.reject(err) : Promise.resolve();
+  }
+  const snapshot = JSON.parse(JSON.stringify(data));
+  const write = dbWriteQueue
     .then(() => pool.query(
       `INSERT INTO app_store (key, value, updated_at)
        VALUES ($1, $2::jsonb, NOW())
        ON CONFLICT (key)
        DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-      [key, JSON.stringify(data)]
+      [key, JSON.stringify(snapshot)]
     ))
-    .catch((err) => console.error(`❌ PostgreSQL write failed for ${key}:`, err.message));
-  return dbWriteQueue;
+    .then(() => { memoryStore[key] = snapshot; });
+  dbWriteQueue = write.catch((err) => {
+    console.error(`❌ PostgreSQL write failed for ${key}:`, err.message);
+  });
+  return rejectOnError ? write : dbWriteQueue;
 }
 
-function writeJSON(file, data) {
+function writeJSON(file, data, options = {}) {
   const key = STORE_KEYS[file];
   if (!key) {
     fs.writeFileSync(file, JSON.stringify(data, null, 2));
     return Promise.resolve();
   }
-  return queueStoreWrite(key, data);
+  return queueStoreWrite(key, data, options);
+}
+
+function requireDatabaseReady(req, res, next) {
+  if (!databaseReady) return res.status(503).json({ error: "Database is not ready" });
+  next();
 }
 
 function readDB() { return readJSON(DB_FILE, []); }
 function writeDB(data) { return writeJSON(DB_FILE, data); }
 function readKeys() { return readJSON(KEYS_FILE, []); }
-function writeKeys(data) { return writeJSON(KEYS_FILE, data); }
+function writeKeys(data) { return writeJSON(KEYS_FILE, data, { rejectOnError: true }); }
 function readBotConfig() { return readJSON(BOT_CONFIG_FILE, {}); }
 function writeBotConfig(data) { return writeJSON(BOT_CONFIG_FILE, data); }
 function readPremium() { return readJSON(PREMIUM_FILE, {}); }
@@ -365,11 +378,14 @@ function normalizeKey(k) {
     .trim()
     .toLowerCase();
 }
+function normalizeScriptId(scriptId) {
+  return String(scriptId ?? "").trim();
+}
 function findKeyRecord(allKeys, providedKey, scriptId) {
   const nk = normalizeKey(providedKey);
-  const sid = String(scriptId || "");
+  const sid = normalizeScriptId(scriptId);
   return (allKeys || []).find(k =>
-    normalizeKey(k.key) === nk && String(k.scriptId || "") === sid
+    normalizeKey(k.key) === nk && normalizeScriptId(k.scriptId) === sid
   ) || null;
 }
 
@@ -2665,7 +2681,7 @@ app.post("/api/cooldown/set", requireInternalSecret, (req, res) => {
   res.json({ success: true, cooldownMs });
 });
 
-app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
+app.post("/api/hwid/reset-self", requireInternalSecret, requireDatabaseReady, async (req, res) => {
   const { userId, scriptId } = req.body;
   if (!userId || !scriptId) return res.status(400).json({ error: "userId and scriptId required" });
 
@@ -2689,28 +2705,36 @@ app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
     return res.json({ success: false, reason: "No HWID registered" });
   }
 
-  userKey.hwid = null;
-  userKey.lastHwidReset = new Date().toISOString();
-  writeKeys(keys);
+  const nextResetAt = new Date(now + cooldownMs).toISOString();
+  const updatedKeys = keys.map(k => k === userKey
+    ? { ...k, hwid: null, lastHwidReset: new Date().toISOString() }
+    : k);
+  try {
+    await writeKeys(updatedKeys);
+  } catch (err) {
+    console.error("❌ Failed to persist HWID reset:", err.message);
+    return res.status(503).json({ error: "Key service temporarily unavailable" });
+  }
 
-  res.json({ success: true, cooldownMs, nextResetAt: new Date(now + cooldownMs).toISOString() });
+  res.json({ success: true, cooldownMs, nextResetAt });
 });
 
 // ==================== HWID ENDPOINTS ====================
 
-app.get("/api/hwid/check", (req, res) => {
+app.get("/api/hwid/check", requireDatabaseReady, async (req, res) => {
   const { scriptId, key, hwid } = req.query;
 
   if (!scriptId || !hwid) {
     return res.type("application/json").json({ valid: false, reason: "Missing params" });
   }
 
+  const normalizedScriptId = normalizeScriptId(scriptId);
   const botConfig = readBotConfig();
-  const isFreeMode = !!(botConfig[req.query.guildId]?.freeMode?.[scriptId]) ||
-    Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
+  const isFreeMode = !!(botConfig[req.query.guildId]?.freeMode?.[normalizedScriptId]) ||
+    Object.values(botConfig).some(g => g?.freeMode?.[normalizedScriptId] === true);
 
   if (isFreeMode) {
-    triggerWebhookAsync({ scriptId, key: null, hwid, userId: null, username: null });
+    triggerWebhookAsync({ scriptId: normalizedScriptId, key: null, hwid, userId: null, username: null });
     return res.json({ valid: true, freeMode: true });
   }
 
@@ -2719,10 +2743,10 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   const keys = readKeys();
-  const keyData = findKeyRecord(keys, key, scriptId);
+  const keyData = findKeyRecord(keys, key, normalizedScriptId);
 
   if (!keyData) {
-    console.warn(`[hwid/check] Invalid Key scriptId=${scriptId} key=${normalizeKey(key).slice(0, 8)}... totalKeys=${keys.length}`);
+    console.warn(`[hwid/check] Invalid Key scriptId=${normalizedScriptId} key=${normalizeKey(key).slice(0, 8)}... totalKeys=${keys.length}`);
     return res.json({ valid: false, reason: "Invalid Key" });
   }
   if (keyData.expiry && new Date(keyData.expiry) < new Date()) {
@@ -2730,9 +2754,14 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   if (!keyData.hwid) {
-    keyData.hwid = hwid;
-    writeKeys(keys);
-    triggerWebhookAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+    const updatedKeys = keys.map(record => record === keyData ? { ...record, hwid } : record);
+    try {
+      await writeKeys(updatedKeys);
+    } catch (err) {
+      console.error("❌ Failed to persist HWID binding:", err.message);
+      return res.status(503).json({ valid: false, reason: "Key service temporarily unavailable" });
+    }
+    triggerWebhookAsync({ scriptId: normalizedScriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
     return res.json({ valid: true, bound: true });
   }
 
@@ -2740,11 +2769,11 @@ app.get("/api/hwid/check", (req, res) => {
     return res.json({ valid: false, reason: "HWID Mismatch - Contact Admin" });
   }
 
-  triggerWebhookAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+  triggerWebhookAsync({ scriptId: normalizedScriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
   return res.json({ valid: true });
 });
 
-app.post("/api/hwid/reset", requireInternalSecret, (req, res) => {
+app.post("/api/hwid/reset", requireInternalSecret, requireDatabaseReady, async (req, res) => {
   const { userId, scriptId } = req.body;
   if (!userId) return res.status(400).json({ error: "userId required" });
 
@@ -2753,7 +2782,7 @@ app.post("/api/hwid/reset", requireInternalSecret, (req, res) => {
 
   const updated = keys.map(k => {
     const isOwner = String(k.userId) === String(userId);
-    const isScript = scriptId ? k.scriptId === scriptId : true;
+    const isScript = scriptId ? normalizeScriptId(k.scriptId) === normalizeScriptId(scriptId) : true;
     if (isOwner && isScript && k.hwid) {
       resetCount++;
       return { ...k, hwid: null, lastHwidReset: new Date().toISOString() };
@@ -2761,7 +2790,12 @@ app.post("/api/hwid/reset", requireInternalSecret, (req, res) => {
     return k;
   });
 
-  writeKeys(updated);
+  try {
+    await writeKeys(updated);
+  } catch (err) {
+    console.error("❌ Failed to persist HWID reset:", err.message);
+    return res.status(503).json({ error: "Key service temporarily unavailable" });
+  }
   res.json({ success: true, resetCount });
 });
 
@@ -2827,7 +2861,12 @@ app.delete("/api/webhook/delete", requireInternalSecret, (req, res) => {
 
 // ==================== LOADER ENDPOINT ====================
 
-app.get("/api/loader/:id.lua", (req, res) => {
+app.get("/api/loader/:id.lua", (req, res, next) => {
+  if (!databaseReady) {
+    return res.status(503).type("text/plain").send("-- Kyperum: Database is starting; retry shortly");
+  }
+  next();
+}, (req, res) => {
   const scriptId = req.params.id;
   const db = readDB();
   const script = db.find((x) => x.id === scriptId);
@@ -3136,7 +3175,7 @@ function storeFileFor(name) {
   return map[name] || null;
 }
 
-app.get("/api/internal/store/:name", requireInternalSecret, (req, res) => {
+app.get("/api/internal/store/:name", requireInternalSecret, requireDatabaseReady, (req, res) => {
   const name = String(req.params.name || "");
   if (!INTERNAL_STORE_NAMES.has(name)) return res.status(400).json({ error: "Unknown store" });
   const file = storeFileFor(name);
@@ -3145,7 +3184,7 @@ app.get("/api/internal/store/:name", requireInternalSecret, (req, res) => {
   res.json(data);
 });
 
-app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) => {
+app.post("/api/internal/store/:name", requireInternalSecret, requireDatabaseReady, async (req, res) => {
   const name = String(req.params.name || "");
   if (!INTERNAL_STORE_NAMES.has(name)) return res.status(400).json({ error: "Unknown store" });
   if (req.body == null || req.body.data === undefined) {
@@ -3160,7 +3199,12 @@ app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) =>
     return res.status(400).json({ error: "Expected object data" });
   }
   const file = storeFileFor(name);
-  await writeJSON(file, data);
+  try {
+    await writeJSON(file, data, { rejectOnError: true });
+  } catch (err) {
+    console.error(`❌ Internal store write failed for ${name}:`, err.message);
+    return res.status(503).json({ error: "Store persistence failed; retry later" });
+  }
   console.log(`📦 Store synced from bot: ${name}`);
   res.json({ success: true, name });
 });
@@ -3192,24 +3236,29 @@ app.post("/api/internal/secret-admins/ack", requireInternalSecret, async (req, r
 });
 
 // Convenience: list keys for a script (debug / bot)
-app.get("/api/keys/internal", requireInternalSecret, (req, res) => {
-  const scriptId = req.query.scriptId ? String(req.query.scriptId) : null;
+app.get("/api/keys/internal", requireInternalSecret, requireDatabaseReady, (req, res) => {
+  const scriptId = req.query.scriptId ? normalizeScriptId(req.query.scriptId) : null;
   let keys = readKeys();
-  if (scriptId) keys = keys.filter(k => String(k.scriptId) === scriptId);
+  if (scriptId) keys = keys.filter(k => normalizeScriptId(k.scriptId) === scriptId);
   res.json(keys);
 });
 
-app.post("/api/keys/sync", requireInternalSecret, async (req, res) => {
+app.post("/api/keys/sync", requireInternalSecret, requireDatabaseReady, async (req, res) => {
   const keys = req.body?.keys;
   if (!Array.isArray(keys)) return res.status(400).json({ error: "keys array required" });
   // Normalize all keys to lowercase for consistent matching
   const normalized = keys.map(k => ({
     ...k,
     key: normalizeKey(k.key),
-    scriptId: k.scriptId != null ? String(k.scriptId) : k.scriptId,
+    scriptId: k.scriptId != null ? normalizeScriptId(k.scriptId) : k.scriptId,
     userId: k.userId != null ? String(k.userId) : k.userId,
   }));
-  await writeKeys(normalized);
+  try {
+    await writeKeys(normalized);
+  } catch (err) {
+    console.error("❌ Failed to sync keys:", err.message);
+    return res.status(503).json({ error: "Key service temporarily unavailable" });
+  }
   console.log(`🔑 Keys synced from bot: ${normalized.length} total`);
   res.json({ success: true, count: normalized.length });
 });
