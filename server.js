@@ -24,7 +24,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 
 const ADMIN_USER_ID = "1583985367835480278";
 const DISCORD_INVITE = "https://discord.gg/q3y5zQdSK";
-const DEFAULT_BOT_PERMS = "277293878288";
+const DEFAULT_BOT_PERMS = "277360987152";
 function botInviteUrl(clientId) {
   if (!clientId) return "#";
   return `https://discord.com/oauth2/authorize?client_id=${clientId}&permissions=${DEFAULT_BOT_PERMS}&integration_type=0&scope=bot`;
@@ -1468,7 +1468,7 @@ function checkApiSecret(req) {
 function requireAuth(req, res, next) {
   if (!req.session || !req.session.user) return res.redirect("/login");
   // After login, user must select a bot first
-  if (!req.session.selectedBot && req.path !== "/select-bot" && !req.path.startsWith("/api/")) {
+  if (!req.session.selectedBot && req.path !== "/select-bot" && req.path !== "/profile" && !req.path.startsWith("/api/")) {
     return res.redirect("/select-bot");
   }
   next();
@@ -1756,7 +1756,7 @@ function page({ req, title, active, body, script, bare }) {
     ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "💎 Premium" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
        <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
-       <a class="btn btn-ghost btn-sm" href="/logout">Logout</a>`
+       <a class="btn btn-ghost btn-sm" href="/profile">Perfil</a>`
     : `<a class="btn btn-gold btn-sm" href="/login">Login with Discord</a>`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1775,9 +1775,9 @@ ${FONTS}
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
-    ${link("/#features", "Features", "features")}
     ${link("/pricing", "Pricing", "pricing")}
     ${link("/redeem", "Redeem Key", "redeem")}
+    ${user ? link("/profile", "Perfil", "profile") : ""}
     ${link("/dashboard", "Dashboard", "dashboard")}
     ${link("/obf", "OBF Script", "obf")}
     ${isAdminUser ? link("/admin/sources", "🧙 Player", "sources") : ""}
@@ -1887,11 +1887,12 @@ app.get("/login", (req, res) => {
 });
 
 app.get("/auth/discord", (req, res) => {
+  req.session.oauthReturnTo = req.query.returnTo === "/profile" ? "/profile" : null;
   const params = new URLSearchParams({
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: getDiscordRedirectUri(req),
     response_type: "code",
-    scope: "identify",
+    scope: "identify guilds",
   });
   res.redirect(`https://discord.com/api/oauth2/authorize?${params}`);
 });
@@ -1912,6 +1913,7 @@ app.get("/auth/discord/callback", async (req, res) => {
       { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
     );
     const { access_token } = tokenRes.data;
+    req.session.accessToken = access_token;
     const userRes = await axios.get("https://discord.com/api/users/@me", {
       headers: { Authorization: `Bearer ${access_token}` },
     });
@@ -1922,6 +1924,9 @@ app.get("/auth/discord/callback", async (req, res) => {
     if (persistentUser.selectedBot) {
       req.session.selectedBot = persistentUser.selectedBot;
     }
+    const returnTo = req.session.oauthReturnTo;
+    delete req.session.oauthReturnTo;
+    if (returnTo === "/profile") return res.redirect("/profile");
     if (!req.session.selectedBot) {
       return res.redirect("/select-bot");
     }
@@ -1934,6 +1939,102 @@ app.get("/auth/discord/callback", async (req, res) => {
 
 app.get("/logout", (req, res) => {
   req.session.destroy(() => res.redirect("/"));
+});
+
+async function getProfileGuilds(req) {
+  if (!req.session.accessToken) return { reconnect: true, guilds: [] };
+  let response;
+  try {
+    response = await axios.get("https://discord.com/api/users/@me/guilds", {
+      headers: { Authorization: `Bearer ${req.session.accessToken}` }, timeout: 10000,
+    });
+  } catch (err) {
+    if ([401, 403].includes(err.response?.status)) return { reconnect: true, guilds: [] };
+    throw err;
+  }
+  if (!Array.isArray(response.data)) return { reconnect: true, guilds: [] };
+  const botId = String(req.session.selectedBot || "");
+  const stats = readBotStats();
+  const catalog = getBotCatalog();
+  if (!catalog.some(b => String(b.id) === botId)) return { reconnect: false, guilds: [] };
+  const botGuilds = new Set((Array.isArray(stats[botId]?.guilds) ? stats[botId].guilds : []).map(g => String(g.id)));
+  const manageable = response.data.filter(g => {
+    let perms = 0n; try { perms = BigInt(g.permissions || "0"); } catch {}
+    return (perms & 8n) !== 0n || (perms & 32n) !== 0n;
+  });
+  return { reconnect: false, guilds: manageable.filter(g => botGuilds.has(String(g.id))) };
+}
+
+app.get("/profile", requireAuth, async (req, res) => {
+  const user = req.session.user;
+  let data = { reconnect: !req.session.accessToken, guilds: [] };
+  let loadError = false;
+  if (!data.reconnect && req.session.selectedBot) {
+    try { data = await getProfileGuilds(req); } catch (e) { loadError = true; console.error("Profile guild lookup failed:", e.message); }
+  }
+  const reconnect = `<div class="alert gold"><span>Reconnect Discord to grant the new server-list permission.</span><a class="btn btn-discord btn-sm" href="/auth/discord?returnTo=%2Fprofile">Reconnect Discord</a></div>`;
+  const guildRows = data.guilds.map(g => {
+    const appearance = readBotConfig()[String(g.id)]?.botAppearance;
+    const enabled = getUserPlan(user.id) && appearance?.ownerId === String(user.id);
+    return `<section class="box" style="margin:14px 0"><h3>${escapeHtml(g.name || "Server")}</h3>
+      <p style="color:var(--mute);font-size:13px;margin:-6px 0 12px">${escapeHtml(g.id)} · ${enabled ? "Custom appearance saved" : "Using bot defaults"}</p>
+      <form class="appearance" data-guild="${escapeHtml(g.id)}">
+        <label class="l">Display nickname (max 32 characters)</label><input name="nick" maxlength="32" value="${escapeHtml(appearance?.nick || "")}" placeholder="Bot nickname">
+        <label class="l">Bot bio (max 190 characters)</label><textarea name="bio" maxlength="190" style="min-height:90px">${escapeHtml(appearance?.bio || "")}</textarea>
+        <label class="l">Guild avatar (PNG, JPEG or WebP; max 200 KB)</label><label class="btn btn-ghost btn-sm" style="justify-self:start">Choose image<input type="file" accept="image/png,image/jpeg,image/webp" class="guild-avatar"></label><span class="avatar-hint" style="color:var(--mute);font-size:12px">Optional image override</span>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-gold btn-sm" type="submit" ${getUserPlan(user.id) ? "" : "disabled"}>Save appearance</button>
+        <button class="btn btn-ghost btn-sm reset-appearance" type="button" ${getUserPlan(user.id) ? "" : "disabled"}>Restore defaults</button></div>
+      </form></section>`;
+  }).join("");
+  const upgrade = getUserPlan(user.id) ? "" : `<div class="alert gold">Guild appearance customization is available with Premium or Ultra. <a href="/pricing" class="btn btn-gold btn-sm">View plans</a></div>`;
+  const body = `<main class="wrap"><div class="page-head"><h1>Your Profile</h1><p>Manage your Discord account and the bot's appearance in your servers.</p></div>
+    <div class="box" style="display:flex;align-items:center;gap:18px;margin-bottom:20px"><img src="${escapeHtml(user.avatar || "")}" alt="" style="width:76px;height:76px;border-radius:50%;border:2px solid var(--brand)"><div><h2>${escapeHtml(user.username)}</h2><p style="color:var(--mute)">Discord ID: ${escapeHtml(user.id)}</p></div><a class="btn btn-ghost btn-sm" href="/logout" style="margin-left:auto">Logout</a></div>
+    ${upgrade}${data.reconnect ? reconnect : ""}${loadError ? `<div class="alert">Couldn't load your servers. Please try again later.</div>` : ""}
+    ${!req.session.selectedBot ? `<div class="alert gold">Choose a bot before managing server appearance. <a href="/select-bot">Choose bot</a></div>` : ""}
+    ${!data.reconnect && req.session.selectedBot && !guildRows ? `<div class="empty">No servers found where you have Manage Server or Administrator and the selected bot is installed.</div>` : ""}
+    ${guildRows}</main>`;
+  const script = `
+async function shrinkAvatar(file){if(!file)return null;if(!/^image\\/(png|jpeg|webp)$/.test(file.type))throw new Error('Choose a PNG, JPEG or WebP image.');const img=new Image();const url=URL.createObjectURL(file);await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});const c=document.createElement('canvas');c.width=256;c.height=256;const x=c.getContext('2d');const scale=Math.min(256/img.width,256/img.height);x.drawImage(img,(256-img.width*scale)/2,(256-img.height*scale)/2,img.width*scale,img.height*scale);URL.revokeObjectURL(url);for(const type of ['image/webp','image/jpeg']){const data=c.toDataURL(type,.82);if(data.length<270000)return data;}throw new Error('Image is too large after compression.');}
+document.querySelectorAll('.appearance').forEach(f=>{let avatar=null;f.querySelector('.guild-avatar').addEventListener('change',async e=>{try{avatar=await shrinkAvatar(e.target.files[0]);f.querySelector('.avatar-hint').textContent='Image ready';}catch(err){avatar=null;toast(err.message,'err');}});f.addEventListener('submit',async e=>{e.preventDefault();try{const r=await fetch('/api/profile/appearance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guildId:f.dataset.guild,nick:f.elements.nick.value,bio:f.elements.bio.value,avatar})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Save failed');toast('Appearance saved','ok');}catch(err){toast(err.message,'err');}});f.querySelector('.reset-appearance').addEventListener('click',async()=>{try{const r=await fetch('/api/profile/appearance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guildId:f.dataset.guild,reset:true})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Reset failed');toast('Restored bot defaults','ok');location.reload();}catch(err){toast(err.message,'err');}});});`;
+  res.send(page({ req, title: "Kyperum — Profile", active: "profile", body, script }));
+});
+
+app.post("/api/profile/appearance", requireAuth, async (req, res) => {
+  const userId = String(req.session.user.id);
+  if (!getUserPlan(userId)) return res.status(403).json({ error: "Premium or Ultra is required" });
+  const guildId = String(req.body?.guildId || "");
+  if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server" });
+  let fresh;
+  try { fresh = await getProfileGuilds(req); }
+  catch (e) { return res.status(502).json({ error: "Couldn't verify your Discord server permissions" }); }
+  if (fresh.reconnect) return res.status(403).json({ error: "Reconnect Discord with the server-list permission" });
+  if (!fresh.guilds.some(g => String(g.id) === guildId)) return res.status(403).json({ error: "You need Manage Server or Administrator and the selected bot must be installed" });
+  const { nick, bio, avatar, reset } = req.body || {};
+  if (reset === true) {
+    const all = readBotConfig();
+    if (all[guildId]?.botAppearance?.ownerId === userId) delete all[guildId].botAppearance;
+    await writeBotConfig(all);
+    return res.json({ success: true, reset: true });
+  }
+  if (typeof nick !== "string" || nick.length > 32 || typeof bio !== "string" || bio.length > 190) return res.status(400).json({ error: "Nickname must be 32 characters or fewer and bio 190 characters or fewer" });
+  let cleanAvatar = null;
+  if (avatar != null && avatar !== "") {
+    if (typeof avatar !== "string" || avatar.length > 280000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)) return res.status(400).json({ error: "Avatar must be a PNG, JPEG or WebP data image up to 200 KB" });
+    const match = avatar.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/);
+    const bytes = Buffer.from(match[2], "base64");
+    const type = match[1];
+    const signatureOk = type === "png" ? bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      : type === "jpeg" ? bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+    if (!bytes.length || bytes.length > 200 * 1024 || !signatureOk || bytes.toString("base64").replace(/=+$/, "") !== match[2].replace(/=+$/, "")) return res.status(400).json({ error: "Avatar must be a valid PNG, JPEG or WebP image up to 200 KB" });
+    cleanAvatar = avatar;
+  }
+  const all = readBotConfig();
+  if (!all[guildId] || typeof all[guildId] !== "object") all[guildId] = {};
+  if (cleanAvatar === null) cleanAvatar = all[guildId].botAppearance?.avatar || null;
+  all[guildId].botAppearance = { ownerId: userId, nick: nick.trim(), avatar: cleanAvatar, bio: bio.trim(), updatedAt: new Date().toISOString() };
+  await writeBotConfig(all);
+  res.json({ success: true });
 });
 
 // ==================== SELECT BOT (after login) ====================

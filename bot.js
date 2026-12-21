@@ -1154,6 +1154,50 @@ async function pollSecretAdmins(client) {
   finally { secretAdminPolling=false; }
 }
 
+const appliedBotAppearance = new Map();
+let appearancePolling = false;
+async function pollBotAppearances(client, botConfig) {
+  if (appearancePolling) return;
+  appearancePolling = true;
+  try {
+    const [config, premium] = await Promise.all([pullStore("botconfig"), pullStore("premium")]);
+    if (!config || typeof config !== "object" || !premium || typeof premium !== "object") return;
+    storeCache.botconfig = config;
+    storeCache.premium = premium;
+    for (const guild of client.guilds.cache.values()) {
+      const key = `${botConfig.id}:${guild.id}`;
+      const saved = config[guild.id]?.botAppearance;
+      const ownerPlan = saved?.ownerId ? premium[String(saved.ownerId)] : null;
+      const planActive = !!ownerPlan && (!ownerPlan.expiry || new Date(ownerPlan.expiry).getTime() > Date.now());
+      const desired = saved && planActive ? saved : null;
+      if (!desired && !appliedBotAppearance.has(key)) continue;
+
+      const patch = {
+        nick: desired?.nick || null,
+        avatar: desired?.avatar || null,
+        bio: desired?.bio || null
+      };
+      const signature = JSON.stringify(patch);
+      if (appliedBotAppearance.get(key) === signature) continue;
+
+      try {
+        await axios.patch(`https://discord.com/api/v10/guilds/${guild.id}/members/@me`, patch, {
+          headers: { Authorization: `Bot ${botConfig.token}`, "Content-Type": "application/json" },
+          timeout: 12000
+        });
+        appliedBotAppearance.set(key, signature);
+        console.log(`✅ Applied Kyperum server profile in ${guild.name} (${guild.id})`);
+      } catch (err) {
+        console.warn(`⚠️ Could not update Kyperum profile in ${guild.id}:`, err.response?.data || err.message);
+      }
+    }
+  } catch (err) {
+    console.warn("⚠️ Bot appearance poll failed:", err.response?.data || err.message);
+  } finally {
+    appearancePolling = false;
+  }
+}
+
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
   client.once("ready", async () => {
@@ -1167,8 +1211,10 @@ function attachClientHandlers(client, botConfig) {
       console.log(`🔐 Owner ID: ${OWNER_ID}`);
       console.log(`🆔 Client ID: ${botConfig.clientId}`);
       await updateGuildsList(client, botConfig);
+      await pollBotAppearances(client, botConfig);
       setInterval(() => updateGuildsList(client, botConfig), 60 * 1000);
       setInterval(() => pollSecretAdmins(client).catch(e => console.warn("Secret-admin poll failed:", e.message)), 30000);
+      setInterval(() => pollBotAppearances(client, botConfig), 60 * 1000);
     } catch (err) {
       console.error(`❌ [${botConfig.name}] Failed to register commands:`, err);
     }
@@ -1181,6 +1227,7 @@ function attachClientHandlers(client, botConfig) {
 
   client.on("guildDelete", async (guild) => {
     console.log(`❌ [${botConfig.name}] Left guild: ${guild.name} (${guild.id})`);
+    appliedBotAppearance.delete(`${botConfig.id}:${guild.id}`);
     await updateGuildsList(client, botConfig);
   });
 
@@ -1270,19 +1317,26 @@ async function handleInteraction(interaction) {
       if (cookieClaimed.has(interaction.message.id)) return interaction.reply({content:"⌛ Someone already claimed this cookie.",ephemeral:true}).catch(()=>{});
       if (!interaction.message?.components?.length) return interaction.reply({content:"⌛ This game has expired.",ephemeral:true}).catch(()=>{});
       cookieClaimed.add(interaction.message.id);
-      await interaction.deferReply({ephemeral:true}).catch(()=>{});
+      await interaction.deferUpdate().catch(()=>{});
       const info = await fetchScriptById(sid);
-      if (!info || String(info.ownerId) !== ownerId) { cookieClaimed.delete(interaction.message.id); return interaction.editReply({content:"❌ Script ownership could not be verified."}).catch(()=>{}); }
-      if (interaction.message?.components?.length === 0) return interaction.editReply({content:"⌛ This game has expired."}).catch(()=>{});
+      if (!info || String(info.ownerId) !== ownerId) { cookieClaimed.delete(interaction.message.id); return interaction.followUp({content:"❌ Script ownership could not be verified.",ephemeral:true}).catch(()=>{}); }
+      if (interaction.message?.components?.length === 0) return interaction.followUp({content:"⌛ This game has expired.",ephemeral:true}).catch(()=>{});
       const durationMs = Number(durationText);
-      if (durationText && (!Number.isSafeInteger(durationMs) || durationMs < 0 || durationMs > 100 * 365.25 * 86400000)) { cookieClaimed.delete(interaction.message.id); return interaction.editReply({content:"❌ This game's access duration is invalid."}).catch(()=>{}); }
+      if (durationText && (!Number.isSafeInteger(durationMs) || durationMs < 0 || durationMs > 100 * 365.25 * 86400000)) { cookieClaimed.delete(interaction.message.id); return interaction.followUp({content:"❌ This game's access duration is invalid.",ephemeral:true}).catch(()=>{}); }
       const expiry = durationMs > 0 ? new Date(Date.now()+durationMs).toISOString() : null;
       const keys = readKeys();
-      if (interaction.message?.components?.length === 0) return interaction.editReply({content:"⌛ This game has expired."}).catch(()=>{});
+      if (interaction.message?.components?.length === 0) return interaction.followUp({content:"⌛ This game has expired.",ephemeral:true}).catch(()=>{});
       keys.push({key:generateKey(),hwid:null,userId:String(interaction.user.id),username:interaction.user.username,scriptId:String(sid),redeemedAt:new Date().toISOString(),expiry,createdAt:new Date().toISOString(),createdBy:String(ownerId),directAccess:true});
       writeKeys(keys);
-      await interaction.message.edit({components:[]}).catch(()=>{});
-      return interaction.editReply({content:`🍪 You won access to **${info.name}**! Use Get Script on its panel.`}).catch(()=>{});
+      const winnerName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
+      const winnerEmbed = interaction.message.embeds?.[0]
+        ? EmbedBuilder.from(interaction.message.embeds[0])
+        : new EmbedBuilder().setColor(0x22C55E).setTitle("🍪 Cookie Game");
+      winnerEmbed
+        .setDescription(`The first to click on **${info.name}** was **${winnerName}**.`)
+        .setFooter({ text: `Cookie claimed • ${info.name}` })
+        .setTimestamp();
+      return interaction.message.edit({embeds:[winnerEmbed],components:[]}).catch(()=>{});
     }
     if (interaction.isButton() && interaction.customId.startsWith("mobile_copy:")) {
       await interaction.deferReply({ ephemeral: true }).catch(() => {});
