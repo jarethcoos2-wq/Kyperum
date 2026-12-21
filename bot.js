@@ -1109,7 +1109,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   const embed = new EmbedBuilder()
     .setTitle(title)
     .setDescription(description)
-    .setColor(0xFFD700)
+    .setColor(0x2ECC71)
     .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
     .setTimestamp();
 
