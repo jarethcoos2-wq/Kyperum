@@ -1376,6 +1376,25 @@ function scriptSelectOptions(scripts) {
   );
 }
 
+async function accessSelectOptions(userId) {
+  const latest = await refreshKeysFromServer();
+  const accesses = (latest || readKeys()).filter(k => isActiveScriptAccess(k, userId));
+  const unique = new Map();
+  for (const access of accesses) {
+    const scriptId = String(access.scriptId || "");
+    if (!scriptId || unique.has(scriptId)) continue;
+    const script = await fetchScriptById(scriptId);
+    if (script && script.enabled !== false) unique.set(scriptId, script);
+  }
+  return [...unique.values()]
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+    .slice(0, 25)
+    .map(script => new StringSelectMenuOptionBuilder()
+      .setLabel(String(script.name).length > 100 ? String(script.name).slice(0, 97) + "..." : String(script.name))
+      .setValue(String(script.id))
+    );
+}
+
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
@@ -1419,6 +1438,28 @@ async function handleInteraction(interaction) {
     }
 
     // ==================== BUTTONS ====================
+    if (interaction.isStringSelectMenu() && interaction.customId === "getscript_select") {
+      await interaction.deferUpdate().catch(() => {});
+      try {
+        const scriptId = interaction.values[0];
+        const access = await findActiveScriptAccess(interaction.user.id, scriptId);
+        const script = await fetchScriptById(scriptId);
+        if (!access || !script || script.enabled === false) {
+          return interaction.editReply({ content: "❌ You don't have active access to that script.", components: [] }).catch(() => {});
+        }
+        const loaderCode = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
+        return interaction.editReply({
+          content: `\`\`\`lua\n${loaderCode}\n\`\`\``,
+          components: [new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`mobile_copy:${scriptId}`).setLabel("📱 Mobile Copy").setStyle(ButtonStyle.Secondary)
+          )]
+        }).catch(() => {});
+      } catch (err) {
+        console.error("Get script selection error:", err);
+        return interaction.editReply({ content: "❌ Failed to get script.", components: [] }).catch(() => {});
+      }
+    }
+
     if (interaction.isButton() && interaction.customId.startsWith("cookie_claim:")) {
       const [, sid, ownerId, durationText] = interaction.customId.split(":");
       if (cookieClaimed.has(interaction.message.id)) return interaction.reply({content:"⌛ Someone already claimed this cookie.",ephemeral:true}).catch(()=>{});
@@ -1498,6 +1539,17 @@ async function handleInteraction(interaction) {
           const validKey = await findAccessForScriptButton(interaction.user.id, scriptId, interaction.message);
 
           if (!validKey) {
+            const options = await accessSelectOptions(interaction.user.id);
+            if (options.length > 1) {
+              const select = new StringSelectMenuBuilder()
+                .setCustomId("getscript_select")
+                .setPlaceholder("Select the script to get...")
+                .addOptions(options);
+              return interaction.editReply({
+                content: "Select which script you want to receive:",
+                components: [new ActionRowBuilder().addComponents(select)]
+              }).catch(() => {});
+            }
             return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
           }
 
