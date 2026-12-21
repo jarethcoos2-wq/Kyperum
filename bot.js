@@ -416,6 +416,17 @@ function generateKey() {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
   return Array.from({ length: 40 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
 }
+function normalizeUserKeyInput(value) {
+  return String(value || "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .replace(/^```(?:lua)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .replace(/^`|`$/g, "")
+    .replace(/^['"]|['"]$/g, "")
+    .trim()
+    .toLowerCase();
+}
 
 function hasPermission(member, guildId) {
   if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
@@ -1569,7 +1580,7 @@ async function handleInteraction(interaction) {
     if (interaction.isModalSubmit() && interaction.customId === "modal_redeem") {
       await interaction.deferReply({ ephemeral: true }).catch(() => {});
       try {
-        const keyInput = interaction.fields.getTextInputValue("input_key").toLowerCase().trim();
+        const keyInput = normalizeUserKeyInput(interaction.fields.getTextInputValue("input_key"));
         let keys = readKeys();
         let keyData = keys.find(k => String(k.key || "").toLowerCase().trim() === keyInput);
 

@@ -355,7 +355,15 @@ function generateId() {
   return crypto.randomBytes(7).toString("hex");
 }
 function normalizeKey(k) {
-  return String(k || "").toLowerCase().trim();
+  return String(k || "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .replace(/^```(?:lua)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .replace(/^`|`$/g, "")
+    .replace(/^['"]|['"]$/g, "")
+    .trim()
+    .toLowerCase();
 }
 function findKeyRecord(allKeys, providedKey, scriptId) {
   const nk = normalizeKey(providedKey);
