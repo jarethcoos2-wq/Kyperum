@@ -1904,10 +1904,10 @@ async function handleInteraction(interaction) {
           const scriptId = interaction.values[0];
           const script = myScripts.find(s => String(s.id) === String(scriptId));
           if (!script) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
-          return createCookieGameFromInteraction(interaction, script, durationValue || null);
+          return await createCookieGameFromInteraction(interaction, script, durationValue || null);
         } catch (err) {
           console.error(`❌ cookiegame_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to create Cookie Game." }).catch(() => {});
+          return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
         }
       }
 
@@ -2423,10 +2423,10 @@ async function handleInteraction(interaction) {
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           const script = myScripts.find(s => String(s.id) === requestedScript || String(s.name).toLowerCase() === requestedScript.toLowerCase());
           if (!script) return interaction.editReply({ content: "❌ Script no encontrado o no te pertenece. Usa el ID o el nombre exacto del script." }).catch(() => {});
-          return createCookieGameFromInteraction(interaction, script, durationMs);
+          return await createCookieGameFromInteraction(interaction, script, durationMs);
         } catch (err) {
           console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to create Cookie Game." }).catch(() => {});
+          return interaction.editReply({ content: "❌ No se pudo crear el Cookie Game. Comprueba que el bot pueda enviar mensajes en este canal e inténtalo de nuevo." }).catch(() => {});
         }
       }
 
