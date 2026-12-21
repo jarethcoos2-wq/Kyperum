@@ -156,16 +156,34 @@ async function findActiveScriptAccess(userId, scriptId) {
   if (latest) access = latest.find(k => isActiveScriptAccess(k, userId, scriptId));
   return access;
 }
-async function findAccessForScriptButton(userId, scriptId) {
+function getPanelScriptName(message) {
+  const footer = message?.embeds?.[0]?.footer?.text;
+  if (!footer) return null;
+  const match = String(footer).match(/^Kyperum\s*•\s*(.+)$/i);
+  return match ? match[1].trim() : null;
+}
+async function findAccessForScriptButton(userId, scriptId, panelMessage = null) {
   const exact = await findActiveScriptAccess(userId, scriptId);
   if (exact) return exact;
 
   // Panels created before a script was replaced can carry a stale scriptId.
-  // Only fall back when the user has exactly one active script access.
+  // Refresh first, then identify the intended script from the panel footer.
   const latest = await refreshKeysFromServer();
   const source = latest || readKeys();
   const candidates = source.filter(k => isActiveScriptAccess(k, userId));
-  return candidates.length === 1 ? candidates[0] : null;
+  if (candidates.length === 1) return candidates[0];
+
+  const panelScriptName = getPanelScriptName(panelMessage);
+  if (!panelScriptName || candidates.length === 0) return null;
+
+  const matches = [];
+  for (const candidate of candidates) {
+    const script = await fetchScriptById(candidate.scriptId);
+    if (script && String(script.name || "").trim().toLowerCase() === panelScriptName.toLowerCase()) {
+      matches.push(candidate);
+    }
+  }
+  return matches.length === 1 ? matches[0] : null;
 }
 async function refreshKeysFromServer() {
   try {
@@ -1477,7 +1495,7 @@ async function handleInteraction(interaction) {
           }
 
           const keys = readKeys();
-          const validKey = await findAccessForScriptButton(interaction.user.id, scriptId);
+          const validKey = await findAccessForScriptButton(interaction.user.id, scriptId, interaction.message);
 
           if (!validKey) {
             return interaction.editReply({ content: "❌ You don't have active access to this script!" }).catch(() => {});
