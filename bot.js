@@ -1324,12 +1324,12 @@ function formatCookieDuration(durationMs) {
   return `${Math.round(durationMs / unit[0])} ${unit[1]}`;
 }
 
-async function runDropKeyCountdown(message, script, ownerId, durationMs, panelInfo) {
+async function runDropKeyCountdown(channel, script, ownerId, durationMs, panelInfo) {
   let keySaved = false;
   try {
-    for (let remaining = 9; remaining >= 1; remaining -= 1) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      await message.edit({ content: `# KEY DROP !!\n${remaining}`, allowedMentions: { parse: [] } }).catch(() => {});
+    for (let remaining = 10; remaining >= 1; remaining -= 1) {
+      await channel.send({ content: String(remaining), allowedMentions: { parse: [] } });
+      if (remaining > 1) await new Promise(resolve => setTimeout(resolve, 1000));
     }
     await new Promise(resolve => setTimeout(resolve, 1000));
 
@@ -1358,17 +1358,13 @@ async function runDropKeyCountdown(message, script, ownerId, durationMs, panelIn
 
     const durationText = durationMs === null ? "permanente" : formatCookieDuration(durationMs);
     const result = `# GOOO!!\n\n🔑 Key para **${script.name}**: \`${key}\`\n\nAcceso: **${durationText}**, desde este momento.\nCanjéala con **Redeem Key** en el panel <#${panelInfo.channelId}>. La primera persona que la canjee obtiene el acceso; solo se usa una vez.`;
-    try {
-      await message.edit({ content: result, allowedMentions: { parse: [] } });
-    } catch {
-      await message.channel.send({ content: result, allowedMentions: { parse: [] } });
-    }
+    await channel.send({ content: result, allowedMentions: { parse: [] } });
   } catch (err) {
     console.error(`❌ dropkey countdown failed: ${describeAxiosError(err)}`);
     const failure = keySaved
       ? "❌ La key se generó, pero no se pudo publicar. Contacta al administrador del servidor."
       : "❌ No se pudo completar el drop de key. No se publicó ninguna key.";
-    await message.edit({ content: failure, allowedMentions: { parse: [] } }).catch(() => {});
+    await channel.send({ content: failure, allowedMentions: { parse: [] } }).catch(() => {});
   }
 }
 
@@ -1388,9 +1384,9 @@ async function createDropKeyFromInteraction(interaction, script, durationMs) {
   }
   if (!channel || typeof channel.send !== "function") throw new Error("El canal de la interacción no admite mensajes.");
 
-  const message = await channel.send({ content: "# KEY DROP !!\n10", allowedMentions: { parse: [] } });
+  await channel.send({ content: "# KEY DROP !!", allowedMentions: { parse: [] } });
   await interaction.editReply({ content: `✅ Drop de key iniciado para **${script.name}** en <#${channel.id}>.`, components: [] }).catch(() => {});
-  void runDropKeyCountdown(message, script, interaction.user.id, durationMs, panelInfo);
+  void runDropKeyCountdown(channel, script, interaction.user.id, durationMs, panelInfo);
 }
 
 async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) {
