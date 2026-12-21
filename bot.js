@@ -146,6 +146,52 @@ function writeKeys(data) {
 function readConfig() {
   return storeCache.botconfig && typeof storeCache.botconfig === "object" ? storeCache.botconfig : {};
 }
+
+function applyGuildAppearance(embed, guildId) {
+  if (!embed || !guildId) return embed;
+  const appearance = readConfig()[String(guildId)]?.appearance;
+  if (!appearance || typeof appearance !== "object") return embed;
+
+  const name = String(appearance.name || "").trim().slice(0, 80);
+  let iconURL = "";
+  try {
+    const url = new URL(String(appearance.avatarUrl || ""));
+    if (url.protocol === "https:") iconURL = url.toString();
+  } catch {}
+  if (name || iconURL) {
+    const author = { name: name || "Kyperum" };
+    if (iconURL) author.iconURL = iconURL;
+    if (typeof embed.setAuthor === "function") embed.setAuthor(author);
+    else embed.author = author;
+  }
+
+  const descriptionOwnerId = String(appearance.descriptionOwnerId || "");
+  const description = String(appearance.description || "").trim().slice(0, 500);
+  if (description && descriptionOwnerId && isUltraLocal(descriptionOwnerId)) {
+    const fields = embed.data?.fields || embed.fields || [];
+    if (!fields.some(field => field.name === "Server description") && fields.length < 25) {
+      if (typeof embed.addFields === "function") embed.addFields({ name: "Server description", value: description });
+      else embed.fields = [...fields, { name: "Server description", value: description }];
+    }
+  }
+  return embed;
+}
+
+function brandInteractionEmbeds(interaction) {
+  const guildId = interaction?.guildId;
+  if (!guildId) return;
+  for (const method of ["reply", "editReply", "followUp", "update"]) {
+    const original = interaction[method];
+    if (typeof original !== "function") continue;
+    interaction[method] = function(options, ...args) {
+      if (options && typeof options === "object" && Array.isArray(options.embeds)) {
+        options = { ...options, embeds: options.embeds.map(embed => applyGuildAppearance(embed, guildId)) };
+      }
+      return original.call(this, options, ...args);
+    };
+  }
+}
+
 function writeConfig(data) {
   storeCache.botconfig = data && typeof data === "object" ? data : {};
   return queuePush("botconfig", storeCache.botconfig);
@@ -1127,6 +1173,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     .setColor(0x2ECC71)
     .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
     .setTimestamp();
+  applyGuildAppearance(embed, guildId);
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
@@ -1187,6 +1234,7 @@ async function startCookieGame(channel, script, ownerId, durationMs) {
     .setDescription(`**(10-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`)
     .setColor(0x2ECC71)
     .setFooter({ text: `Kyperum • ${script.name}` });
+  applyGuildAppearance(embed, channel.guildId);
   const message = await channel.send({ embeds: [embed] });
   const game = { messageId: message.id, channelId: channel.id, scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
   cookieGames.set(message.id, game);
@@ -1196,13 +1244,17 @@ async function startCookieGame(channel, script, ownerId, durationMs) {
     remaining -= 1;
     if (!cookieGames.has(message.id)) return clearInterval(timer);
     if (remaining > 0) {
-      await message.edit({ embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` })] }).catch(() => {});
+      const countdownEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
+      applyGuildAppearance(countdownEmbed, channel.guildId);
+      await message.edit({ embeds: [countdownEmbed] }).catch(() => {});
       return;
     }
     clearInterval(timer);
     game.ready = true;
+    const readyEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
+    applyGuildAppearance(readyEmbed, channel.guildId);
     await message.edit({
-      embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` })],
+      embeds: [readyEmbed],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookiegame:${message.id}`).setLabel("🍪").setEmoji("🍪").setStyle(ButtonStyle.Success))]
     }).catch(() => {});
   }, 1000);
@@ -1230,8 +1282,10 @@ async function handleCookieGameClick(interaction) {
 
     const channel = await interaction.client.channels.fetch(game.channelId).catch(() => null);
     if (channel) {
+      const resultEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${interaction.user.username}) a the win of the script (${game.scriptName})**`).setColor(0x2ECC71).setFooter({ text: `Access: ${formatCookieDuration(game.durationMs)}` });
+      applyGuildAppearance(resultEmbed, interaction.guildId);
       await channel.messages.edit(messageId, {
-        embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${interaction.user.username}) a the win of the script (${game.scriptName})**`).setColor(0x2ECC71).setFooter({ text: `Access: ${formatCookieDuration(game.durationMs)}` })],
+        embeds: [resultEmbed],
         components: []
       }).catch(() => {});
     }
@@ -1260,6 +1314,7 @@ async function createCookieGameFromInteraction(interaction, script, durationMs) 
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
+  brandInteractionEmbeds(interaction);
   try {
     // ---- Acknowledge Discord within 3s (prevents "didn't respond in time") ----
     if (interaction.isButton()) {
@@ -2868,7 +2923,7 @@ async function startBot() {
     } catch (e) {
       console.warn("Periodic store refresh failed:", e.message);
     }
-  }, 5 * 60 * 1000);
+  }, 30 * 1000);
 
   const botConfig = BOTS[0];
   const client = new Client({

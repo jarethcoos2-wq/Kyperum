@@ -127,6 +127,63 @@ function getDiscordRedirectUri(req) {
   return `${protocol}://${req.get("host")}/auth/discord/callback`;
 }
 
+async function getDiscordOAuthAccessToken(req) {
+  const auth = req.session?.discordOAuth;
+  if (!auth?.accessToken) throw new Error("Discord guild access is missing. Reconnect your Discord account.");
+  if (!String(auth.scope || "").split(/\s+/).includes("guilds")) {
+    throw new Error("Discord server access is missing. Reconnect your Discord account and approve the server list permission.");
+  }
+  if (Number(auth.expiresAt || 0) > Date.now() + 60_000) return auth.accessToken;
+  if (!auth.refreshToken) throw new Error("Discord authorization expired. Reconnect your Discord account.");
+
+  let refreshed;
+  try {
+    refreshed = await axios.post(
+      "https://discord.com/api/oauth2/token",
+      new URLSearchParams({
+        client_id: DISCORD_CLIENT_ID,
+        client_secret: DISCORD_CLIENT_SECRET,
+        grant_type: "refresh_token",
+        refresh_token: auth.refreshToken,
+      }),
+      { headers: { "Content-Type": "application/x-www-form-urlencoded" }, timeout: 10000 }
+    );
+  } catch (err) {
+    if ([400, 401].includes(err.response?.status)) {
+      delete req.session.discordOAuth;
+      throw new Error("Discord authorization expired. Reconnect your Discord account.");
+    }
+    throw err;
+  }
+  req.session.discordOAuth = {
+    accessToken: refreshed.data.access_token,
+    refreshToken: refreshed.data.refresh_token || auth.refreshToken,
+    expiresAt: Date.now() + Number(refreshed.data.expires_in || 0) * 1000,
+    scope: refreshed.data.scope || auth.scope,
+  };
+  return req.session.discordOAuth.accessToken;
+}
+
+async function getManageableBotGuilds(req) {
+  const accessToken = await getDiscordOAuthAccessToken(req);
+  const [guildResponse, stats] = await Promise.all([
+    axios.get("https://discord.com/api/users/@me/guilds", {
+      headers: { Authorization: `Bearer ${accessToken}` }, timeout: 10000,
+    }),
+    Promise.resolve(readBotStats()),
+  ]);
+  const botGuildIds = new Set((stats["1"]?.guilds || []).map(g => String(g.id)));
+  return (Array.isArray(guildResponse.data) ? guildResponse.data : []).filter(guild => {
+    if (!botGuildIds.has(String(guild.id))) return false;
+    try {
+      const permissions = BigInt(String(guild.permissions || "0"));
+      return guild.owner === true || (permissions & 8n) !== 0n || (permissions & 32n) !== 0n;
+    } catch {
+      return guild.owner === true;
+    }
+  });
+}
+
 const API_SECRET = process.env.API_SECRET;
 
 if (!API_SECRET) {
@@ -1816,6 +1873,7 @@ ${FONTS}
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
     ${link("/dashboard", "Script (Dashboard)", "dashboard")}
+    ${user ? link("/appearance", "Bot Appearance", "appearance") : ""}
     ${link("/obf", "Protect Script (OBF Script)", "obf")}
     ${link("/pricing", "Pricing", "pricing")}
     ${link("/redeem", "Redeem Key", "redeem")}
@@ -1857,6 +1915,7 @@ function planCards(currentUser) {
       <li><b>${OBF_LIMIT.free} OBF scripts</b> (standalone tool)</li>
       <li>Lifetime whitelist · key system · HWID lock</li>
       <li><code>/generate-key</code>, <code>/whitelist</code>, <code>/blacklist</code>, <code>/logs</code></li>
+      <li>Per-server bot embed name and avatar</li>
       <li>Self HWID reset (1 day cooldown)</li>
       <li class="no">Premium-only Discord commands</li>
     </ul>
@@ -1885,6 +1944,7 @@ function planCards(currentUser) {
       <li><b>Unlimited scripts</b></li>
       <li><b>Unlimited panels</b></li>
       <li><b>Unlimited OBF scripts</b></li>
+      <li>Custom per-server embed description</li>
       <li>All Discord commands unlocked</li>
       <li>Best for large hubs / multi-game sellers</li>
     </ul>
@@ -1911,18 +1971,27 @@ app.get("/login", (req, res) => {
 });
 
 app.get("/auth/discord", (req, res) => {
+  const state = crypto.randomBytes(24).toString("hex");
+  req.session.discordOAuthState = state;
   const params = new URLSearchParams({
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: getDiscordRedirectUri(req),
     response_type: "code",
-    scope: "identify",
+    scope: "identify guilds",
+    state,
   });
+  if (req.query.reauth === "1") params.set("prompt", "consent");
   res.redirect(`https://discord.com/api/oauth2/authorize?${params}`);
 });
 
 app.get("/auth/discord/callback", async (req, res) => {
-  const { code } = req.query;
+  const { code, state } = req.query;
   if (!code) return res.redirect("/login");
+  if (!state || !req.session.discordOAuthState || state !== req.session.discordOAuthState) {
+    delete req.session.discordOAuthState;
+    return res.status(400).send("Invalid Discord authorization state. Please try logging in again.");
+  }
+  delete req.session.discordOAuthState;
   try {
     const tokenRes = await axios.post(
       "https://discord.com/api/oauth2/token",
@@ -1935,7 +2004,13 @@ app.get("/auth/discord/callback", async (req, res) => {
       }),
       { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
     );
-    const { access_token } = tokenRes.data;
+    const { access_token, refresh_token, expires_in } = tokenRes.data;
+    req.session.discordOAuth = {
+      accessToken: access_token,
+      refreshToken: refresh_token,
+      expiresAt: Date.now() + Number(expires_in || 0) * 1000,
+      scope: String(tokenRes.data.scope || ""),
+    };
     const userRes = await axios.get("https://discord.com/api/users/@me", {
       headers: { Authorization: `Bearer ${access_token}` },
     });
@@ -1997,6 +2072,104 @@ app.get("/api/whoami", (req, res) => {
     isAdmin: isOwnerUser(req.session.user),
     adminUserIdInServer: ADMIN_USER_ID,
   });
+});
+
+// ==================== SERVER-SCOPED BOT APPEARANCE ====================
+async function loadAppearanceGuilds(req, res) {
+  try {
+    return await getManageableBotGuilds(req);
+  } catch (err) {
+    const status = err.response?.status === 401 || /reconnect|authorization expired|server access is missing/i.test(err.message)
+      ? 401 : err.response?.status === 403 ? 403 : 502;
+    res.status(status).json({
+      error: status === 401
+        ? "Reconnect Discord and approve access to your server list."
+        : status === 403
+          ? "Discord did not allow access to your server list."
+          : "Could not load your Discord servers right now.",
+      reauth: status === 401,
+    });
+    return null;
+  }
+}
+
+app.get("/api/appearance/guilds", requireAuth, async (req, res) => {
+  const guilds = await loadAppearanceGuilds(req, res);
+  if (!guilds) return;
+  res.json(guilds.map(guild => ({
+    id: String(guild.id),
+    name: String(guild.name || "Discord server"),
+    icon: guild.icon || null,
+  })));
+});
+
+app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
+  const guildId = String(req.params.guildId || "");
+  if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server ID." });
+  const guilds = await loadAppearanceGuilds(req, res);
+  if (!guilds) return;
+  const guild = guilds.find(item => String(item.id) === guildId);
+  if (!guild) return res.status(403).json({ error: "You must manage this server and Kyperum must be installed there." });
+  const cfg = readBotConfig()[String(guild.id)] || {};
+  const saved = cfg.appearance && typeof cfg.appearance === "object" ? cfg.appearance : {};
+  const ultra = isUltra(req.session.user.id);
+  res.json({
+    ultra,
+    settings: {
+      name: String(saved.name || "Kyperum"),
+      avatarUrl: String(saved.avatarUrl || ""),
+      description: ultra ? String(saved.description || "") : "",
+    },
+  });
+});
+
+app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
+  const guildId = String(req.params.guildId || "");
+  if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server ID." });
+  const guilds = await loadAppearanceGuilds(req, res);
+  if (!guilds) return;
+  const guild = guilds.find(item => String(item.id) === guildId);
+  if (!guild) return res.status(403).json({ error: "You must manage this server and Kyperum must be installed there." });
+
+  const name = String(req.body?.name || "").trim();
+  const avatarUrl = String(req.body?.avatarUrl || "").trim();
+  if (!name || name.length > 80) return res.status(400).json({ error: "Name must contain 1–80 characters." });
+  if (avatarUrl) {
+    if (avatarUrl.length > 1000) return res.status(400).json({ error: "Avatar URL is too long." });
+    try {
+      const url = new URL(avatarUrl);
+      if (url.protocol !== "https:" || url.username || url.password) throw new Error("Invalid URL");
+    } catch {
+      return res.status(400).json({ error: "Avatar must be a valid HTTPS image URL." });
+    }
+  }
+
+  const ultra = isUltra(req.session.user.id);
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, "description") && !ultra) {
+    return res.status(403).json({ error: "A Premium Ultra plan is required to change the server description." });
+  }
+  const description = String(req.body?.description || "").trim();
+  if (ultra && description.length > 500) return res.status(400).json({ error: "Description must be 500 characters or fewer." });
+
+  const all = readBotConfig();
+  const guildConfig = all[guildId] && typeof all[guildId] === "object" ? all[guildId] : {};
+  const previous = guildConfig.appearance && typeof guildConfig.appearance === "object" ? guildConfig.appearance : {};
+  const appearance = {
+    name,
+    avatarUrl,
+    updatedAt: new Date().toISOString(),
+    updatedBy: String(req.session.user.id),
+  };
+  if (ultra) {
+    appearance.description = description;
+    appearance.descriptionOwnerId = description ? String(req.session.user.id) : null;
+  } else {
+    appearance.description = String(previous.description || "");
+    appearance.descriptionOwnerId = previous.descriptionOwnerId || null;
+  }
+  all[guildId] = { ...guildConfig, appearance };
+  await writeBotConfig(all);
+  res.json({ success: true, settings: { name, avatarUrl, description: ultra ? description : "" }, ultra });
 });
 
 // ==================== API SCRIPTS ====================
@@ -3666,6 +3839,114 @@ app.post("/api/obf", requireAuth, (req, res) => {
   return res.send(out);
 });
 
+app.get("/appearance", requireAuth, (req, res) => {
+  const ultra = isUltra(req.session.user.id);
+  const body = `
+<main class="wrap" style="padding-bottom:40px">
+  <div class="page-head" style="padding-bottom:12px">
+    <h1>Server bot appearance</h1>
+    <p>Set a visual identity for Kyperum's embeds in each server. This does not change the bot's global Discord profile.</p>
+  </div>
+  <div id="appearanceStatus" class="alert gold" role="status" aria-live="polite">Loading servers where you have management access and Kyperum is installed…</div>
+  <div class="appearance-grid" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:20px;align-items:start">
+    <section>
+      <div class="form" style="grid-template-columns:1fr;padding:24px">
+        <label for="appearanceGuild"><b>Discord server</b></label>
+        <select id="appearanceGuild" style="width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:14px 15px;font-size:14px">
+          <option value="">Choose a server</option>
+        </select>
+        <label for="appearanceName"><b>Display name</b> <span class="badge free">Free + Premium</span></label>
+        <input id="appearanceName" maxlength="80" placeholder="Kyperum" disabled>
+        <label for="appearanceAvatar"><b>Profile image URL</b> <span class="badge free">Free + Premium</span></label>
+        <input id="appearanceAvatar" type="url" maxlength="1000" placeholder="https://…" disabled>
+        <p style="margin:0;color:var(--mute);font-size:12px">Use a public HTTPS image URL. This is shown as the embed author icon, not as a change to the bot account.</p>
+        <label for="appearanceDescription"><b>Server description</b> <span class="badge prem">Premium Ultra</span></label>
+        <textarea id="appearanceDescription" maxlength="500" placeholder="A short description shown in the server's bot embeds…" style="min-height:110px;resize:vertical" disabled></textarea>
+        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">${ultra ? "Available with Premium Ultra." : "Premium Ultra is required to change this description."}</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-gold" id="appearanceSave" disabled>Save appearance</button>
+          <a class="btn btn-ghost" href="/redeem">View plans</a>
+        </div>
+      </div>
+    </section>
+    <aside class="box" style="padding:24px">
+      <h3>Embed preview</h3>
+      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Preview of the visual treatment used in Kyperum embeds in the selected server.</p>
+      <div style="border-left:4px solid #39e879;background:#17151a;border-radius:8px;padding:16px;min-height:130px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+          <div id="appearanceAvatarFallback" style="width:34px;height:34px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-weight:800;color:#101010">K</div>
+          <img id="appearanceAvatarPreview" alt="Preview avatar" style="display:none;width:34px;height:34px;border-radius:50%;object-fit:cover">
+          <b id="appearanceNamePreview">Kyperum</b>
+        </div>
+        <div id="appearanceDescriptionPreview" style="display:none;color:#c7c2cc;font-size:13px;line-height:1.5"></div>
+        <div style="margin-top:18px;color:#89838e;font-size:11px">Kyperum · server-scoped appearance</div>
+      </div>
+      <div class="alert gold" style="margin:18px 0 0;font-size:12px">Only servers you can manage and where Kyperum is installed appear here.</div>
+    </aside>
+  </div>
+</main>
+<style>@media(max-width:760px){.appearance-grid{grid-template-columns:1fr!important}}</style>`;
+  const script = `
+var appearanceGuild=$('appearanceGuild');
+var appearanceUltra=${ultra ? "true" : "false"};
+var appearanceStatus=$('appearanceStatus');
+function appearanceMessage(text,type){appearanceStatus.textContent=text;appearanceStatus.className='alert '+(type==='err'?'':'gold');}
+function updateAppearancePreview(){
+  var name=$('appearanceName').value.trim()||'Kyperum';
+  $('appearanceNamePreview').textContent=name;
+  var url=$('appearanceAvatar').value.trim(),img=$('appearanceAvatarPreview'),fallback=$('appearanceAvatarFallback');
+  if(url){img.src=url;img.style.display='block';fallback.style.display='none';img.onerror=function(){img.style.display='none';fallback.style.display='grid';};}
+  else{img.removeAttribute('src');img.style.display='none';fallback.style.display='grid';}
+  var description=appearanceUltra?$('appearanceDescription').value.trim():'';
+  $('appearanceDescriptionPreview').textContent=description;
+  $('appearanceDescriptionPreview').style.display=description?'block':'none';
+}
+async function loadAppearanceGuilds(){
+  try{
+    var r=await fetch('/api/appearance/guilds'),d=await r.json();
+    if(!r.ok){appearanceMessage(d.error||'Could not load servers.', 'err');if(d.reauth){var link=document.createElement('a');link.href='/auth/discord?reauth=1';link.textContent=' Reconnect Discord';appearanceStatus.appendChild(link);}return;}
+    appearanceGuild.innerHTML='<option value="">Choose a server</option>';
+    d.forEach(function(g){var o=document.createElement('option');o.value=g.id;o.textContent=g.name;appearanceGuild.appendChild(o);});
+    if(!d.length)appearanceMessage('No manageable servers found where Kyperum is installed.','err');
+    else appearanceMessage('Choose a server to edit its visual appearance.','ok');
+  }catch(e){appearanceMessage('Could not connect to the server. Please try again.','err');}
+}
+async function loadAppearanceSettings(){
+  var id=appearanceGuild.value,enabled=!!id;
+  $('appearanceName').disabled=!enabled;$('appearanceAvatar').disabled=!enabled;
+  $('appearanceDescription').disabled=!enabled||!appearanceUltra;
+  $('appearanceSave').disabled=!enabled;
+  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';
+  if(!id){updateAppearancePreview();return;}
+  try{
+    var r=await fetch('/api/appearance/'+encodeURIComponent(id)),d=await r.json();
+    if(!r.ok){appearanceMessage(d.error||'Could not load this server.','err');return;}
+    $('appearanceName').value=d.settings.name||'Kyperum';
+    $('appearanceAvatar').value=d.settings.avatarUrl||'';
+    if(appearanceUltra)$('appearanceDescription').value=d.settings.description||'';
+    updateAppearancePreview();
+    appearanceMessage('Editing appearance for '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
+  }catch(e){appearanceMessage('Could not load this server.','err');}
+}
+appearanceGuild.addEventListener('change',loadAppearanceSettings);
+['appearanceName','appearanceAvatar','appearanceDescription'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
+$('appearanceSave').addEventListener('click',async function(){
+  if(!appearanceGuild.value)return;
+  var payload={name:$('appearanceName').value.trim(),avatarUrl:$('appearanceAvatar').value.trim()};
+  if(appearanceUltra)payload.description=$('appearanceDescription').value.trim();
+  $('appearanceSave').disabled=true;$('appearanceSave').textContent='Saving…';
+  try{
+    var r=await fetch('/api/appearance/'+encodeURIComponent(appearanceGuild.value),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();
+    if(!r.ok){appearanceMessage(d.error||'Could not save appearance.','err');return;}
+    appearanceMessage('Appearance saved. Kyperum will use it in this server’s embeds.','ok');
+    toast('Server appearance saved','ok');
+  }catch(e){appearanceMessage('Could not save appearance.','err');}
+  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Save appearance';}
+});
+loadAppearanceGuilds();`;
+  res.send(page({ req, title: "Kyperum — Server Appearance", active: "appearance", body, script }));
+});
+
 app.get("/dashboard", requireAuth, (req, res) => {
   const db = readDB();
   const user = req.session.user;
@@ -3726,7 +4007,8 @@ app.get("/dashboard", requireAuth, (req, res) => {
         const count = getBotServerCount(sid);
         return `<span class="badge prem">Active bot: ${escapeHtml(cat.tag)} · ${count} servers</span>
       <span class="badge free">Single bot</span>
-      <a class="btn btn-ghost btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite this bot</a>`;
+      <a class="btn btn-ghost btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite this bot</a>
+      <a class="btn btn-gold btn-sm" href="/appearance">Customize appearance</a>`;
       })()}
     </div>
   </div>
