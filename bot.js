@@ -450,12 +450,13 @@ function scriptHasPanel(scriptId) {
 }
 
 /** Save / update a panel for a script in a guild */
-function savePanel(guildId, scriptId, channelId, ownerId) {
+function savePanel(guildId, scriptId, channelId, ownerId, messageId = null) {
   const cfg = readConfig();
   if (!cfg[guildId]) cfg[guildId] = {};
   if (!cfg[guildId].panels) cfg[guildId].panels = {};
   cfg[guildId].panels[scriptId] = {
     channelId: String(channelId),
+    messageId: messageId ? String(messageId) : null,
     ownerId: String(ownerId),
     updatedAt: new Date().toISOString()
   };
@@ -463,6 +464,7 @@ function savePanel(guildId, scriptId, channelId, ownerId) {
   cfg[guildId].panelScriptId = String(scriptId);
   cfg[guildId].panelChannelId = String(channelId);
   cfg[guildId].panelOwnerId = String(ownerId);
+  cfg[guildId].panelMessageId = messageId ? String(messageId) : null;
   writeConfig(cfg);
 }
 
@@ -1211,6 +1213,7 @@ function attachClientHandlers(client, botConfig) {
       console.log(`🔐 Owner ID: ${OWNER_ID}`);
       console.log(`🆔 Client ID: ${botConfig.clientId}`);
       await updateGuildsList(client, botConfig);
+      await cleanupDuplicatePanels(client);
       await pollBotAppearances(client, botConfig);
       setInterval(() => updateGuildsList(client, botConfig), 60 * 1000);
       setInterval(() => pollSecretAdmins(client).catch(e => console.warn("Secret-admin poll failed:", e.message)), 30000);
@@ -1236,28 +1239,140 @@ function attachClientHandlers(client, botConfig) {
 }
 
 // ==================== PANEL EMBED ====================
+const panelOperations = new Map();
+function isFunctionPanelMessage(message, scriptId, botUserId) {
+  if (!message || message.author?.id !== botUserId || !message.components?.length) return false;
+  const customIds = message.components.flatMap(row => row.components.map(component => component.customId).filter(Boolean));
+  return customIds.includes(`get_role:${scriptId}`) &&
+    customIds.includes(`reset_hwid:${scriptId}`) &&
+    customIds.includes(`get_stats:${scriptId}`);
+}
+
+async function cleanupDuplicatePanels(client) {
+  const config = readConfig();
+  let changed = false;
+  for (const [guildId, guildConfig] of Object.entries(config || {})) {
+    if (!guildConfig || !client.guilds.cache.has(String(guildId))) continue;
+    const panelEntries = Object.entries(guildConfig.panels && typeof guildConfig.panels === "object" ? guildConfig.panels : {});
+    if (guildConfig.panelScriptId && !panelEntries.some(([sid]) => String(sid) === String(guildConfig.panelScriptId))) {
+      panelEntries.push([String(guildConfig.panelScriptId), {
+        channelId: guildConfig.panelChannelId,
+        messageId: guildConfig.panelMessageId,
+        ownerId: guildConfig.panelOwnerId
+      }]);
+    }
+    for (const [scriptId, panel] of panelEntries) {
+      if (!panel?.channelId) continue;
+      const channel = await client.channels.fetch(String(panel.channelId)).catch(() => null);
+      if (!channel?.messages) continue;
+      try {
+        const messages = await channel.messages.fetch({ limit: 100 });
+        const matches = [...messages.values()].filter(message => isFunctionPanelMessage(message, scriptId, client.user?.id));
+        if (!matches.length) continue;
+        const keep = matches.find(message => String(message.id) === String(panel.messageId)) ||
+          matches.sort((a, b) => b.createdTimestamp - a.createdTimestamp)[0];
+        for (const duplicate of matches) {
+          if (String(duplicate.id) !== String(keep.id)) {
+            await duplicate.delete().catch(err => console.warn(`⚠️ Could not remove duplicate panel ${duplicate.id}:`, err.message));
+          }
+        }
+        if (String(panel.messageId || "") !== String(keep.id)) {
+          panel.messageId = String(keep.id);
+          changed = true;
+        }
+      } catch (err) {
+        console.warn(`⚠️ Could not clean panels in channel ${panel.channelId}:`, err.message);
+      }
+    }
+  }
+  if (changed) await writeConfig(config);
+}
+
 async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId) {
-  const embed = new EmbedBuilder()
-    .setTitle(title)
-    .setDescription(description)
-    .setColor(0x22C55E)
-    .setFooter({ text: `Kyperum • ${scriptName}` })
-    .setTimestamp();
+  const operationKey = `${guildId}:${scriptId}`;
+  const previous = panelOperations.get(operationKey) || Promise.resolve();
+  const current = previous.catch(() => {}).then(async () => {
+    const embed = new EmbedBuilder()
+      .setTitle(title)
+      .setDescription(description)
+      .setColor(0x22C55E)
+      .setFooter({ text: `Kyperum • ${scriptName}` })
+      .setTimestamp();
 
-  const row1 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("📜 Get Script").setStyle(ButtonStyle.Success)
-  );
-  const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
-  );
-  const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("📊 Stats").setStyle(ButtonStyle.Secondary)
-  );
+    const row1 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("📜 Get Script").setStyle(ButtonStyle.Success)
+    );
+    const row2 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
+    );
+    const row3 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("📊 Stats").setStyle(ButtonStyle.Secondary)
+    );
+    const payload = { embeds: [embed], components: [row1, row2, row3] };
 
-  await channel.send({ embeds: [embed], components: [row1, row2, row3] });
-  savePanel(guildId, scriptId, channel.id, ownerId);
+    const config = readConfig();
+    const guildConfig = config[String(guildId)] || {};
+    const savedPanel = guildConfig.panels?.[String(scriptId)] ||
+      (String(guildConfig.panelScriptId) === String(scriptId)
+        ? { channelId: guildConfig.panelChannelId, messageId: guildConfig.panelMessageId }
+        : null);
+    const channels = new Map([[String(channel.id), channel]]);
+    if (savedPanel?.channelId && String(savedPanel.channelId) !== String(channel.id)) {
+      const oldChannel = await channel.client.channels.fetch(String(savedPanel.channelId)).catch(() => null);
+      if (oldChannel?.messages) channels.set(String(oldChannel.id), oldChannel);
+    }
+
+    const existingPanels = new Map();
+    const botUserId = channel.client.user?.id;
+    for (const candidateChannel of channels.values()) {
+      try {
+        const messages = await candidateChannel.messages.fetch({ limit: 100 });
+        for (const message of messages.values()) {
+          if (isFunctionPanelMessage(message, scriptId, botUserId)) existingPanels.set(String(message.id), message);
+        }
+      } catch (err) {
+        console.warn(`⚠️ Could not inspect old panel messages in ${candidateChannel.id}:`, err.message);
+      }
+    }
+    if (savedPanel?.messageId) {
+      const savedChannel = channels.get(String(savedPanel.channelId || channel.id));
+      if (savedChannel && !existingPanels.has(String(savedPanel.messageId))) {
+        const savedMessage = await savedChannel.messages.fetch(String(savedPanel.messageId)).catch(() => null);
+        if (isFunctionPanelMessage(savedMessage, scriptId, botUserId)) existingPanels.set(String(savedMessage.id), savedMessage);
+      }
+    }
+
+    const inTargetChannel = [...existingPanels.values()].filter(message => String(message.channelId) === String(channel.id));
+    const existingTarget = inTargetChannel.find(message => String(message.id) === String(savedPanel?.messageId)) ||
+      inTargetChannel.sort((a, b) => b.createdTimestamp - a.createdTimestamp)[0];
+    let panelMessage;
+    if (existingTarget) {
+      try {
+        panelMessage = await existingTarget.edit(payload);
+      } catch (err) {
+        console.warn(`⚠️ Could not edit existing panel ${existingTarget.id}; creating a replacement:`, err.message);
+        panelMessage = await channel.send(payload);
+      }
+    } else {
+      panelMessage = await channel.send(payload);
+    }
+
+    await Promise.all([...existingPanels.values()]
+      .filter(message => String(message.id) !== String(panelMessage.id))
+      .map(message => message.delete().catch(err => {
+        console.warn(`⚠️ Could not remove duplicate panel ${message.id}:`, err.message);
+      })));
+    savePanel(guildId, scriptId, channel.id, ownerId, panelMessage.id);
+    return panelMessage;
+  });
+  panelOperations.set(operationKey, current);
+  try {
+    return await current;
+  } finally {
+    if (panelOperations.get(operationKey) === current) panelOperations.delete(operationKey);
+  }
 }
 
 // ==================== SMALL UI HELPER ====================
@@ -1356,7 +1471,7 @@ async function handleInteraction(interaction) {
           if (!access) return interaction.editReply({ content: "❌ You don't have access to this script." }).catch(() => {});
           loader = `script_key = "${access.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
         }
-        return interaction.editReply({ content: loader }).catch(() => {});
+        return interaction.editReply({ content: `📱 **Mobile script**\n\n${loader}` }).catch(() => {});
       } catch (e) { return interaction.editReply({ content: "❌ Failed to get script." }).catch(() => {}); }
     }
     if (interaction.isButton()) {
@@ -2226,24 +2341,6 @@ async function handleInteraction(interaction) {
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
 
-        const limitInfo = await checkPanelLimit(interaction.user.id, interaction.guildId);
-        if (!limitInfo.canCreate) {
-          return interaction.editReply({
-            content:
-              `❌ **Panel limit reached!**\n\n` +
-              `You currently have **${limitInfo.count}/${limitInfo.max}** panels.\n` +
-              `Your tier: **${limitInfo.ultra ? "⚡ Ultra" : limitInfo.premium ? "👑 Premium" : "🆓 Free"}**\n\n` +
-              (limitInfo.ultra
-                ? `Ultra is unlimited. Try replacing an existing panel for this script.`
-                : limitInfo.premium
-                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/setuppanel\` for a script that already has a panel to replace it.`
-                  : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (10) or Ultra (unlimited).`),
-            components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
-              new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
-            )]
-          }).catch(() => {});
-        }
-
         try {
           const title = interaction.options.getString("title");
           const description = interaction.options.getString("description");
@@ -2251,6 +2348,15 @@ async function handleInteraction(interaction) {
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
           if (myScripts.length === 1) {
+            const limitInfo = await checkPanelLimit(interaction.user.id, interaction.guildId, myScripts[0].id);
+            if (!limitInfo.canCreate) {
+              return interaction.editReply({
+                content: `❌ **Panel limit reached!** (${limitInfo.count}/${limitInfo.max}). Choose a script that already has a panel to replace it, or upgrade your plan.`,
+                components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
+                  new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
+                )]
+              }).catch(() => {});
+            }
             await sendPanelEmbed(interaction.channel, title, description, myScripts[0].id, myScripts[0].name, interaction.user.id, interaction.guildId);
             const used0 = limitInfo.replacing ? limitInfo.count : Math.min(limitInfo.count + 1, limitInfo.max);
             return interaction.editReply({
@@ -2258,6 +2364,7 @@ async function handleInteraction(interaction) {
             }).catch(() => {});
           }
 
+          const limitInfo = await checkPanelLimit(interaction.user.id, interaction.guildId);
           panelTempData.set(interaction.user.id, { title, description });
           setTimeout(() => panelTempData.delete(interaction.user.id), 5 * 60 * 1000);
 
