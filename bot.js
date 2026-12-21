@@ -286,7 +286,7 @@ function premiumRequiredReply(commandName, extraNote) {
   const embed = new EmbedBuilder()
     .setTitle("👑 Premium Feature")
     .setDescription(
-      `The command \`/${commandName}\` is only available for **Kingmor Premium** users.\n\n` +
+      `The command \`/${commandName}\` is only available for **Kyperum Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
@@ -305,7 +305,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
     )
     .setColor(0xFFD700)
-    .setFooter({ text: "Kingmor 👑" });
+    .setFooter({ text: "Kyperum 👑" });
 
   if (extraNote) embed.addFields({ name: "ℹ️ Note", value: extraNote });
 
@@ -753,7 +753,7 @@ const createExtras = function createExtras(ctx) {
       if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
         // Only the admin user id from server.js (OWNER_ID)
         if (String(interaction.user.id) !== String(OWNER_ID)) {
-          await interaction.reply({ content: "❌ This command is restricted to the Kingmor admin only.", ephemeral: true }).catch(() => {});
+          await interaction.reply({ content: "❌ This command is restricted to the Kyperum admin only.", ephemeral: true }).catch(() => {});
           return true;
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -791,7 +791,7 @@ const createExtras = function createExtras(ctx) {
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kingmor" })
+          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -909,7 +909,7 @@ const createExtras = function createExtras(ctx) {
         return true;
       }
     } catch (err) {
-      console.error("❌ kingmor-extras error:", err);
+      console.error("❌ kyperum-extras error:", err);
       try {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply({ content: "❌ Something went wrong. Please try again.", components: [] });
@@ -999,7 +999,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("deletescript")
-    .setDescription("Delete your script from Kingmor"),
+    .setDescription("Delete your script from Kyperum"),
 
   new SlashCommandBuilder()
     .setName("freemode")
@@ -1115,7 +1115,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     .setTitle(title)
     .setDescription(description)
     .setColor(0xFFD700)
-    .setFooter({ text: `Kingmor 👑 • ${scriptName}` })
+    .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
     .setTimestamp();
 
   const row1 = new ActionRowBuilder().addComponents(
@@ -1786,7 +1786,7 @@ async function handleInteraction(interaction) {
 
             const embed = new EmbedBuilder()
               .setTitle("👑 Premium Granted")
-              .setDescription(`<@${targetUser.id}> has been granted **Kingmor Premium**!`)
+              .setDescription(`<@${targetUser.id}> has been granted **Kyperum Premium**!`)
               .setColor(0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
@@ -1795,7 +1795,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
                 { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
               )
-              .setFooter({ text: "Kingmor 👑" })
+              .setFooter({ text: "Kyperum 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1893,7 +1893,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
               )
-              .setFooter({ text: "Kingmor 👑" })
+              .setFooter({ text: "Kyperum 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1911,7 +1911,7 @@ async function handleInteraction(interaction) {
         const statusText = premium ? "✅ **You are Premium!**" : "🆓 You are currently on the Free plan.";
 
         const embed = new EmbedBuilder()
-          .setTitle("👑 Kingmor Premium")
+          .setTitle("👑 Kyperum Premium")
           .setDescription(
             `${statusText}\n\n` +
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
@@ -1933,7 +1933,7 @@ async function handleInteraction(interaction) {
             `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
           )
           .setColor(0xFFD700)
-          .setFooter({ text: "Kingmor 👑" })
+          .setFooter({ text: "Kyperum 👑" })
           .setTimestamp();
 
         const row = new ActionRowBuilder().addComponents(
@@ -2659,7 +2659,7 @@ async function handleInteraction(interaction) {
               { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
               { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
             )
-            .setFooter({ text: "Kingmor 👑" })
+            .setFooter({ text: "Kyperum 👑" })
             .setTimestamp();
 
           return interaction.editReply({ embeds: [embed] }).catch(() => {});

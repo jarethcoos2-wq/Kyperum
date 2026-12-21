@@ -7,7 +7,7 @@ const {
 } = require("discord.js");
 const axios = require("axios");
 
-// Dipanggil dari bot.js: require("./kingmor-extras")({ ...helpers })
+// Dipanggil dari bot.js: require("./kyperum-extras")({ ...helpers })
 module.exports = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
@@ -178,7 +178,7 @@ module.exports = function createExtras(ctx) {
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kingmor 👑" })
+          .setFooter({ text: "Each key can be redeemed once • Kyperum 👑" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -261,7 +261,7 @@ module.exports = function createExtras(ctx) {
         return true;
       }
     } catch (err) {
-      console.error("❌ kingmor-extras error:", err);
+      console.error("❌ kyperum-extras error:", err);
       try {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply({ content: "❌ Something went wrong. Please try again.", components: [] });

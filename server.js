@@ -34,8 +34,8 @@ const BOT_1_CLIENT_ID = process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_C
 
 const BOT_INVITE = process.env.BOT_INVITE_1 || botInviteUrl(BOT_1_CLIENT_ID);
 
-const BOT_1_NAME = process.env.BOT_1_NAME || "Kingmor";
-const BOT_1_TAG = process.env.BOT_1_TAG || "Kingmor#0001";
+const BOT_1_NAME = process.env.BOT_1_NAME || "Kyperum";
+const BOT_1_TAG = process.env.BOT_1_TAG || "Kyperum#0001";
 const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "https://cdn.discordapp.com/embed/avatars/0.png";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
@@ -204,7 +204,7 @@ class PostgreSQLSessionStore extends session.Store {
 app.use(
   session({
     store: new PostgreSQLSessionStore(pool),
-    secret: process.env.SESSION_SECRET || "kingmor-secret-key-change-this",
+    secret: process.env.SESSION_SECRET || "kyperum-secret-key-change-this",
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -554,14 +554,14 @@ async function deleteScriptSource(scriptId) {
   }
 }
 
-// ==================== SOURCE PROTECTION (Kingmor KM1) ====================
+// ==================== SOURCE PROTECTION (Kyperum KM1) ====================
 // Inspired by Faulmor-style staged delivery: source is XOR-scrambled at rest
 // with a per-script key derived from API_SECRET. Loader decrypts only after
 // key/HWID checks. This is NOT Faulmor's proprietary VM — that runs only on
 // their servers — but the same idea: plain Lua never sits on disk / in transit
 // without a gate.
 function deriveScriptKey(scriptId) {
-  return crypto.createHmac("sha256", String(API_SECRET || "kingmor")).update(String(scriptId)).digest();
+  return crypto.createHmac("sha256", String(API_SECRET || "kyperum")).update(String(scriptId)).digest();
 }
 
 /**
@@ -571,7 +571,7 @@ function deriveScriptKey(scriptId) {
  * obfuscateLua is normally random per call, which breaks multi-part reassembly.
  */
 function deriveObfSeed(scriptId) {
-  return crypto.createHmac("sha256", String(API_SECRET || "kingmor")).update("obf:" + String(scriptId)).digest();
+  return crypto.createHmac("sha256", String(API_SECRET || "kyperum")).update("obf:" + String(scriptId)).digest();
 }
 
 function xorScramble(buf, keyBuf) {
@@ -988,9 +988,9 @@ function scrambleBuffer(buf, key, seed) {
 // ==================== OBF MODES (menu /obf only) ====================
 // Deliver-path still uses obfuscateLua() only. These modes are for standalone tool.
 const OBF_MODES = {
-  kingmor: {
-    id: "kingmor",
-    name: "Kingmor Obf",
+  kyperum: {
+    id: "kyperum",
+    name: "Kyperum Obf",
     desc: "Default — custom VM + multi-layer encrypt (strongest menu option)",
   },
   light: {
@@ -1006,7 +1006,7 @@ const OBF_MODES = {
   strong: {
     id: "strong",
     name: "Strong",
-    desc: "Kingmor Obf + extra decoy padding (larger file, harder static skim)",
+    desc: "Kyperum Obf + extra decoy padding (larger file, harder static skim)",
   },
 };
 
@@ -1186,15 +1186,15 @@ ${v.r}()
 }
 
 function obfuscateByMode(source, mode) {
-  const m = String(mode || "kingmor").toLowerCase().trim();
+  const m = String(mode || "kyperum").toLowerCase().trim();
   if (m === "light") return obfuscateLuaLight(source);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source);
   if (m === "strong") {
-    // Kingmor core + forced decoy-heavy pass: run kingmor twice-wrap is too heavy;
-    // use kingmor output as-is (already has decoy). Alias for clarity in UI.
+    // Kyperum core + forced decoy-heavy pass: run kyperum twice-wrap is too heavy;
+    // use kyperum output as-is (already has decoy). Alias for clarity in UI.
     return obfuscateLua(source);
   }
-  // default: Kingmor Obf
+  // default: Kyperum Obf
   return obfuscateLua(source);
 }
 
@@ -1280,7 +1280,7 @@ if type(uk) ~= "string" or #uk < 4 then
   end)
 end
 if type(uk) ~= "string" or #uk < 4 then
-  if lp then lp:Kick("[Kingmor] Set script_key before running the loader") end
+  if lp then lp:Kick("[Kyperum] Set script_key before running the loader") end
   return
 end
 uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
@@ -1293,14 +1293,14 @@ uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
     return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify("&hwid=")} .. hwid)
   end)
   if not ok or type(body) ~= "string" or body == "" then
-    if lp then lp:Kick("[Kingmor] HWID Check Failed") end
+    if lp then lp:Kick("[Kyperum] HWID Check Failed") end
     return
   end
   local data = nil
   pcall(function() data = HttpService:JSONDecode(body) end)
   if type(data) ~= "table" or not data.valid then
     local reason = (type(data) == "table" and data.reason) or "Invalid Key"
-    if lp then lp:Kick("[Kingmor] " .. tostring(reason)) end
+    if lp then lp:Kick("[Kyperum] " .. tostring(reason)) end
     return
   end
 end`;
@@ -1308,7 +1308,7 @@ end`;
   const httpgetFn = `local function httpget(url)
   local list = {}
   local function add(f) if type(f)=="function" then list[#list+1]=f end end
-  if type(request)=="function" then add(function(u) local r=request({Url=u,Method="GET",Headers={["User-Agent"]="Kingmor/5"}}) if type(r)=="table" then return r.Body or r.body or r.Data or r.data end end) end
+  if type(request)=="function" then add(function(u) local r=request({Url=u,Method="GET",Headers={["User-Agent"]="Kyperum/5"}}) if type(r)=="table" then return r.Body or r.body or r.Data or r.data end end) end
   if type(http_request)=="function" then add(function(u) local r=http_request({Url=u,Method="GET"}) if type(r)=="table" then return r.Body or r.body end end) end
   if type(syn)=="table" and type(syn.request)=="function" then add(function(u) local r=syn.request({Url=u,Method="GET"}) if type(r)=="table" then return r.Body or r.body end end) end
   if type(http)=="table" and type(http.request)=="function" then add(function(u) local r=http.request({Url=u,Method="GET"}) if type(r)=="table" then return r.Body or r.body end end) end
@@ -1362,11 +1362,11 @@ local function decrypt(enc)
 end
 local function run(src)
   local loader=loadstring or load
-  if type(loader)~="function" then if lp then lp:Kick("[Kingmor] No loadstring") end return end
+  if type(loader)~="function" then if lp then lp:Kick("[Kyperum] No loadstring") end return end
   local fn,err=loader(src)
-  if not fn then warn("[Kingmor] compile:",err) if lp then lp:Kick("[Kingmor] Script compile error") end return end
+  if not fn then warn("[Kyperum] compile:",err) if lp then lp:Kick("[Kyperum] Script compile error") end return end
   local ok,re=pcall(fn)
-  if not ok then warn("[Kingmor] runtime:",re) end
+  if not ok then warn("[Kyperum] runtime:",re) end
 end`;
 
   // SMALL: inline — no extra HTTP (fixes download failed for normal scripts)
@@ -1380,7 +1380,7 @@ end`;
       pieces.push("[=[" + b64.slice(i, i + 4000) + "]=]");
     }
     const partsLua = pieces.map((p, idx) => "  [" + (idx + 1) + "]=" + p).join(",\n");
-    return `-- Kingmor secure loader v5-inline
+    return `-- Kyperum secure loader v5-inline
 local HttpService=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local lp=Players.LocalPlayer
@@ -1406,7 +1406,7 @@ run(decrypt(enc))
   const partBase = base + "/api/loader/" + scriptId + ".lua?pack=1&seed=" + seed + "&kh=" + keyHex + "&psz=" + CHUNK
     + (freeModeFlag || useGlobalKey ? "" : "&key=" + encodeURIComponent(uk));
 
-  return `-- Kingmor secure loader v5-pack
+  return `-- Kyperum secure loader v5-pack
 local HttpService=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local lp=Players.LocalPlayer
@@ -1433,7 +1433,7 @@ for i=1,parts do
         body=""
         break
       elseif #res>8 then
-        if res:sub(1,10)=="-- Kingmor" then lastErr="got bootstrap"
+        if res:sub(1,10)=="-- Kyperum" then lastErr="got bootstrap"
         elseif #res<500 and res:find("Kick",1,true) then local fn=(loadstring or load)(res) if fn then pcall(fn) end return
         else body=res break end
       else lastErr="short:"..tostring(#res) end
@@ -1441,8 +1441,8 @@ for i=1,parts do
     nap(0.35*attempt)
   end
   if body==nil then
-    warn("[Kingmor] part fail",i,lastErr)
-    if lp then lp:Kick("[Kingmor] Download failed part "..tostring(i)) end
+    warn("[Kyperum] part fail",i,lastErr)
+    if lp then lp:Kick("[Kyperum] Download failed part "..tostring(i)) end
     return
   end
   if body=="" then
@@ -1450,7 +1450,7 @@ for i=1,parts do
   else
     local okd,dec=pcall(b64dec,body)
     if not okd or type(dec)~="string" or #dec==0 then
-      if lp then lp:Kick("[Kingmor] Decode failed part "..tostring(i)) end
+      if lp then lp:Kick("[Kyperum] Decode failed part "..tostring(i)) end
       return
     end
     pieces[i]=dec
@@ -1463,7 +1463,7 @@ run(decrypt(table.concat(pieces)))
 
 function generatePremiumKey() {
   const part = () => crypto.randomBytes(3).toString("hex").toUpperCase();
-  return `KINGMOR-${part()}-${part()}-${part()}`;
+  return `KYPERUM-${part()}-${part()}-${part()}`;
 }
 function escapeHtml(value) {
   return String(value)
@@ -1781,13 +1781,11 @@ async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(
 function page({ req, title, active, body, script, bare }) {
   const user = req.session && req.session.user;
   const prem = user ? isPremium(user.id) : false;
-  const isAdminUser = isOwnerUser(user);
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "K Premium" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
-       <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
-       <a class="btn btn-ghost btn-sm" href="/logout">Logout</a>`
+       <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>`
     : `<a class="btn btn-gold btn-sm" href="/login">Login with Discord</a>`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1818,7 +1816,7 @@ ${FONTS}
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><strong class="footer-mark">K</strong> Kyperum — Lua script protection</span>
-  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a>${isAdminUser ? '<a href="/admin/sources">🧙 Player</a><a href="/admin/dashboard">🥷 Secret Admin</a>' : ''}</nav>
+  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
 </body>
@@ -1888,10 +1886,10 @@ function planCards(currentUser) {
 app.get("/login", (req, res) => {
   if (req.session && req.session.user) return res.redirect("/dashboard");
   res.send(page({
-    req, title: "Kingmor — Login", active: "", bare: true,
+    req, title: "Kyperum — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
       <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kyperum</div>
-      <h1>Log in to Kingmor</h1>
+      <h1>Log in to Kyperum</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
         <a class="btn btn-discord btn-block" href="/auth/discord">Login with Discord</a>
@@ -2426,8 +2424,8 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
     return res.status(status).json({ error });
   };
 
-  if (!/^KINGMOR-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$/.test(raw)) {
-    return fail(400, "Invalid key format. Premium keys look like KINGMOR-XXXXXX-XXXXXX-XXXXXX.");
+  if (!/^KYPERUM-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$/.test(raw)) {
+    return fail(400, "Invalid key format. Premium keys look like KYPERUM-XXXXXX-XXXXXX-XXXXXX.");
   }
 
   const keys = readPremiumKeys();
@@ -2632,7 +2630,7 @@ async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
           { name: "🖥️ HWID", value: hwid || "Not provided", inline: false },
         ],
         timestamp: new Date().toISOString(),
-        footer: { text: "Kingmor K" },
+        footer: { text: "Kyperum K" },
       }]
     }, { timeout: 5000 });
   } catch (err) {
@@ -2688,7 +2686,7 @@ app.get("/api/loader/:id.lua", (req, res) => {
   }
 
   if (!script) {
-    return sendLua("-- Kingmor: Script not found", 404);
+    return sendLua("-- Kyperum: Script not found", 404);
   }
 
   const botConfig = readBotConfig();
@@ -2699,7 +2697,7 @@ app.get("/api/loader/:id.lua", (req, res) => {
     return `local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 if LocalPlayer then
-    LocalPlayer:Kick("[Kingmor] ${reason}")
+    LocalPlayer:Kick("[Kyperum] ${reason}")
 end
 return`;
   }
@@ -2743,7 +2741,7 @@ return`;
   function buildBootstrap(sourceLen, keyValue, freeModeFlag) {
     const parts = Math.max(1, Math.ceil(sourceLen / CHUNK_SIZE));
     const keyLua = freeModeFlag ? "" : String(keyValue || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    return `-- Kingmor chunked loader (${parts} parts, ${sourceLen} bytes)
+    return `-- Kyperum chunked loader (${parts} parts, ${sourceLen} bytes)
 local _km_HttpService = game:GetService("HttpService")
 local _km_Players = game:GetService("Players")
 local _km_lp = _km_Players.LocalPlayer
@@ -2762,14 +2760,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet(_km_checkUrl)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[Kingmor] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("[Kyperum] HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[Kingmor] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("[Kyperum] " .. tostring(reason)) end
   return
 end`}
 local _km_parts = ${parts}
@@ -2780,10 +2778,10 @@ for _km_i = 1, _km_parts do
     return game:HttpGet(_km_url)
   end)
   if not _km_ok2 or type(_km_chunk) ~= "string" or #_km_chunk == 0 then
-    if _km_lp then _km_lp:Kick("[Kingmor] Failed to download script part " .. tostring(_km_i)) end
+    if _km_lp then _km_lp:Kick("[Kyperum] Failed to download script part " .. tostring(_km_i)) end
     return
   end
-  if string.sub(_km_chunk, 1, 10) == "-- Kingmor" and string.find(_km_chunk, "Kick", 1, true) then
+  if string.sub(_km_chunk, 1, 10) == "-- Kyperum" and string.find(_km_chunk, "Kick", 1, true) then
     local fn, err = loadstring(_km_chunk)
     if fn then fn() end
     return
@@ -2793,8 +2791,8 @@ end
 local _km_src = table.concat(_km_buf)
 local _km_fn, _km_err = loadstring(_km_src)
 if not _km_fn then
-  if _km_lp then _km_lp:Kick("[Kingmor] Script compile error") end
-  warn("[Kingmor] compile error:", _km_err)
+  if _km_lp then _km_lp:Kick("[Kyperum] Script compile error") end
+  warn("[Kyperum] compile error:", _km_err)
   return
 end
 _km_fn()`;
@@ -2802,7 +2800,7 @@ _km_fn()`;
 
   function buildInlineWrapper(sourceCode, keyValue, freeModeFlag) {
     if (freeModeFlag) {
-      return `-- Kingmor Protection System
+      return `-- Kyperum Protection System
 local _km_hwid = ""
 pcall(function()
   _km_hwid = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
@@ -2815,7 +2813,7 @@ end)
 ${sourceCode}`;
     }
     const keyLua = String(keyValue || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    return `-- Kingmor Protection System
+    return `-- Kyperum Protection System
 local _km_HttpService = game:GetService("HttpService")
 local _km_Players = game:GetService("Players")
 local _km_lp = _km_Players.LocalPlayer
@@ -2828,14 +2826,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet("${base}/api/hwid/check?scriptId=${scriptId}&key=" .. _km_key .. "&hwid=" .. _km_hwid)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[Kingmor] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("[Kyperum] HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[Kingmor] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("[Kyperum] " .. tostring(reason)) end
   return
 end
 
@@ -2857,7 +2855,7 @@ ${sourceCode}`;
     // script is small enough to obfuscate — a DIFFERENT, usually much longer
     // byte sequence than plainSource. Slicing the wrong buffer produced parts
     // that never matched what the client expected, so later parts ran out of
-    // data or decrypted to garbage → "[Kingmor] Download failed part N".
+    // data or decrypted to garbage → "[Kyperum] Download failed part N".
     // Fix: rebuild the exact same payload here (obfuscateLua is now seeded
     // deterministically by scriptId, so it reproduces identical bytes) before
     // slicing, so every part — on every replica — slices the right buffer.
@@ -2936,7 +2934,7 @@ ${sourceCode}`;
       : `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`;
 
   return res.status(200).send(page({
-    req, title: `Kingmor • ${script.name}`, active: "", bare: true,
+    req, title: `Kyperum • ${script.name}`, active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%)">
       <span class="badge prem">K Source protected</span>
       <h1 style="margin-top:14px">${escapeHtml(script.name)}</h1>
@@ -3251,7 +3249,7 @@ app.get("/", (req, res) => {
     <div>
       <div class="badge free" style="margin-bottom:18px;border-color:rgba(57,232,121,.3);color:var(--gold)">⚡ Trusted by Roblox script sellers</div>
       <h1>Protect your Lua scripts with a <em>green key and a lock</em>.</h1>
-      <p class="lead">Kingmor keeps your source on the server, hands it only to buyers with a valid key, and binds every key to one device. You manage it all from Discord.</p>
+      <p class="lead">Kyperum keeps your source on the server, hands it only to buyers with a valid key, and binds every key to one device. You manage it all from Discord.</p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
         <a class="btn btn-ghost" href="/pricing">See pricing</a>
@@ -3328,7 +3326,7 @@ app.get("/pricing", (req, res) => {
     <div class="box">
       <h3>How to get Premium</h3>
       <ol>
-        <li>Join the <b>Kingmor Discord</b> server.</li>
+        <li>Join the <b>Kyperum Discord</b> server.</li>
         <li>Open a <b>ticket</b> and tell staff you want <b>Premium</b> (${pricingLabels().premiumIdr} / ${pricingLabels().premiumUsd}) or <b>Ultra Premium</b> (${pricingLabels().ultraIdr} / ${pricingLabels().ultraUsd}).</li>
         <li>Pay with the method staff gives you (QRIS, PayPal, etc.).</li>
         <li>Staff sends you a <b>Premium key</b>.</li>
@@ -3348,7 +3346,7 @@ app.get("/pricing", (req, res) => {
     </div>
   </div>
 </main>`;
-  res.send(page({ req, title: "Kingmor — Pricing", active: "pricing", body }));
+  res.send(page({ req, title: "Kyperum — Pricing", active: "pricing", body }));
 });
 
 // ==================== REDEEM ====================
@@ -3365,14 +3363,14 @@ app.get("/redeem", requireAuth, (req, res) => {
   const body = `
 <main class="wrap center"><div class="card">
   <h1>Redeem Premium key</h1>
-  <p>Enter the key you received from Kingmor staff. Duration is added to your account right away.</p>
+  <p>Enter the key you received from Kyperum staff. Duration is added to your account right away.</p>
   <div class="kv">
     <div><span>Account</span><b>${escapeHtml(user.username)}</b></div>
     <div><span>Current plan</span><b>${escapeHtml(planRow)}</b></div>
     <div><span>Script slots</span><b>${scriptLimitFor(userId)}</b></div>
   </div>
   <div class="stack">
-    <input id="rk" class="mono" placeholder="KINGMOR-XXXXXX-XXXXXX-XXXXXX" autocomplete="off" spellcheck="false">
+    <input id="rk" class="mono" placeholder="KYPERUM-XXXXXX-XXXXXX-XXXXXX" autocomplete="off" spellcheck="false">
     <button class="btn btn-gold btn-block" id="rb" onclick="redeem()">Redeem key</button>
     <a class="btn btn-ghost btn-block" href="/pricing">Where do I get a key?</a>
   </div>
@@ -3393,7 +3391,7 @@ async function redeem(){
     setTimeout(function(){location.href='/dashboard';},1400);
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Redeem key';}
 }`;
-  res.send(page({ req, title: "Kingmor — Redeem Premium", active: "redeem", body, script, bare: true }));
+  res.send(page({ req, title: "Kyperum — Redeem Premium", active: "redeem", body, script, bare: true }));
 });
 
 // ==================== PROFILE ====================
@@ -3408,6 +3406,9 @@ app.get("/profile", requireAuth, (req, res) => {
   const planText = premium
     ? (entry && entry.expiry ? `${planLabel(userId)} · until ${fmtDate(entry.expiry)}` : `${planLabel(userId)} · lifetime`)
     : "Free plan";
+  const ownerControls = isOwnerUser(user)
+    ? `<div class="profile-card profile-actions"><span class="profile-label">Owner tools</span><strong>Administración de Kyperum</strong><p>Accede a las herramientas privadas del owner.</p><div class="quick-links"><a href="/admin/sources">🧙 Player</a><a href="/admin/dashboard">🥷 Secret Admin</a></div></div>`
+    : "";
   const body = `
 <main class="wrap" style="padding-bottom:60px">
   <div class="page-head">
@@ -3424,6 +3425,7 @@ app.get("/profile", requireAuth, (req, res) => {
     <div class="profile-card"><span class="profile-label">Plan actual</span><strong>${escapeHtml(planText)}</strong><p>Tu nivel controla los límites de scripts, paneles y OBF.</p><a class="btn btn-gold btn-sm" href="/pricing">Ver Pricing</a></div>
     <div class="profile-card"><span class="profile-label">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p>Conectado a ${getBotServerCount(sid)} servidor${getBotServerCount(sid) === 1 ? "" : "es"}.</p><span class="badge free">Single bot</span></div>
     <div class="profile-card profile-actions"><span class="profile-label">Acciones rápidas</span><div class="quick-links"><a href="/dashboard">Script Dashboard</a><a href="/obf">Protect Script</a><a href="/redeem">Redeem Key</a><a href="/logout">Cerrar sesión</a></div></div>
+    ${ownerControls}
   </section>
 </main>`;
   res.send(page({ req, title: "Kyperum — Perfil", active: "profile", body }));
@@ -3445,7 +3447,7 @@ app.get("/obf", requireAuth, (req, res) => {
 
   res.send(page({
     req,
-    title: "Kingmor • OBF Script",
+    title: "Kyperum • OBF Script",
     active: "obf",
     body: `
 <main class="wrap" style="padding:40px 0 60px">
@@ -3470,10 +3472,10 @@ app.get("/obf", requireAuth, (req, res) => {
     <input id="obfName" placeholder="Output filename (optional) e.g. myhub_obf" value="script_obf">
     <label class="l" for="obfMode" style="margin-top:12px">Obfuscation mode</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="kingmor" selected>Kingmor Obf (default)</option>
+      <option value="kyperum" selected>Kyperum Obf (default)</option>
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
-      <option value="strong">Strong (Kingmor + heavier look)</option>
+      <option value="strong">Strong (Kyperum + heavier look)</option>
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
     <div class="file-row">
@@ -3501,10 +3503,10 @@ function readObfFile(input){
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
 
 var MODE_DESC={
-  kingmor:'Default — custom VM + multi-layer encrypt (strongest menu option)',
+  kyperum:'Default — custom VM + multi-layer encrypt (strongest menu option)',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
-  strong:'Kingmor Obf + extra decoy padding (larger file, harder static skim)'
+  strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)'
 };
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
@@ -3515,7 +3517,7 @@ var MODE_DESC={
 async function runObf(){
   var source=$('obfSource').value;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
-  var mode=($('obfMode')&&$('obfMode').value)||'kingmor';
+  var mode=($('obfMode')&&$('obfMode').value)||'kyperum';
   if(!source.trim()){toast('Paste or upload a Lua script first','err');return;}
   var b=$('obfBtn'); b.disabled=true; b.textContent='Obfuscating...';
   try{
@@ -3569,7 +3571,7 @@ app.post("/api/obf", requireAuth, (req, res) => {
 
   let out;
   try {
-    out = obfuscateByMode(source, mode || "kingmor");
+    out = obfuscateByMode(source, mode || "kyperum");
   } catch (e) {
     console.error("standalone obf failed:", e);
     return res.status(500).json({ error: "Obfuscation failed" });
@@ -3800,7 +3802,7 @@ async function saveEdit(){
 $('editModal').addEventListener('click',function(e){if(e.target.id==='editModal')closeEdit();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('editModal').classList.contains('show'))closeEdit();});`;
 
-  res.send(page({ req, title: "Kingmor — Dashboard", active: "dashboard", body, script }));
+  res.send(page({ req, title: "Kyperum — Dashboard", active: "dashboard", body, script }));
 });
 
 // ==================== ADMIN: PLAYER SOURCE ====================
@@ -4022,7 +4024,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     <div class="stats">${rows.map(([k, v]) => `<div class="stat"><b>${escapeHtml(v)}</b><span>${escapeHtml(k)}</span></div>`).join("")}</div>
     <section class="admin-grid">
       <div class="box"><h3>Generar Key Premium / Ultra</h3><div class="admin-form"><select id="keyPlan"><option value="premium">Premium</option><option value="ultra">Ultra</option></select><input id="keyDuration" value="30d" placeholder="30d, 12h o lifetime"><input id="keyAmount" type="number" min="1" max="50" value="1" placeholder="Cantidad"><button class="btn btn-gold" onclick="createKeys()">Generar keys</button></div><pre id="keyOutput" class="code" style="display:none"></pre></div>
-      <div class="box"><h3>Revocar key</h3><p>Elimina una key. Si ya fue usada, también retira el acceso Premium/Ultra vinculado.</p><div class="admin-form"><input id="revokeKey" placeholder="KINGMOR-XXXXXX-XXXXXX-XXXXXX"><button class="btn btn-ghost" onclick="revokeKey()">Revocar</button></div></div>
+      <div class="box"><h3>Revocar key</h3><p>Elimina una key. Si ya fue usada, también retira el acceso Premium/Ultra vinculado.</p><div class="admin-form"><input id="revokeKey" placeholder="KYPERUM-XXXXXX-XXXXXX-XXXXXX"><button class="btn btn-ghost" onclick="revokeKey()">Revocar</button></div></div>
       <div class="box"><h3>Dar acceso sin key</h3><p>Puedes escribir un ID de Discord o elegir un usuario que ya inició sesión en la web.</p><div class="admin-form"><input id="grantUser" list="userList" placeholder="ID de Discord"><datalist id="userList"></datalist><select id="grantPlan"><option value="premium">Premium</option><option value="ultra">Ultra</option></select><input id="grantDuration" value="30d" placeholder="30d o lifetime"><button class="btn btn-gold" onclick="grantAccess()">Dar acceso</button></div></div>
       <div class="box"><h3>Quitar acceso sin key</h3><div class="admin-form"><input id="revokeUser" list="userList" placeholder="ID de Discord"><button class="btn btn-ghost" onclick="revokeAccess()">Quitar acceso</button></div></div>
       <div class="box"><h3>Descuento de precios</h3><p>El descuento se muestra en Pricing y permanece activo hasta la fecha y hora indicadas.</p><div class="admin-form"><input id="discountPercent" type="number" min="0" max="100" value="${discount.active ? discount.percent : 10}" placeholder="Porcentaje"><input id="discountEnds" type="datetime-local"><button class="btn btn-gold" onclick="saveDiscount()">Activar descuento</button><button class="btn btn-ghost" onclick="clearDiscount()">Desactivar</button></div><p id="discountState" class="admin-hint">${discount.active ? `Activo: ${discount.percent}% hasta ${escapeHtml(discount.endsAt)}` : "Sin descuento activo"}</p></div>
@@ -4055,7 +4057,7 @@ app.get("/health", (req, res) => {
 async function startServer() {
   // Listen first so Railway does not show 502 while DB is connecting
   app.listen(PORT, () => {
-    console.log(`Kingmor running on port ${PORT}`);
+    console.log(`Kyperum running on port ${PORT}`);
     console.log(`API_SECRET loaded: ${API_SECRET ? "yes (" + API_SECRET.length + " chars)" : "NO"}`);
     console.log(`Premium price: ${pricingLabels().premiumIdr} / ${pricingLabels().premiumUsd}`);
     console.log(`Script limits: free ${SCRIPT_LIMIT.free}, premium ${SCRIPT_LIMIT.premium}`);
