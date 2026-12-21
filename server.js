@@ -1221,7 +1221,7 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
  * - Each part request re-reads source + scrambleSlice (any Railway replica works)
  * - Small chunks + retries + multi transport
  */
-function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate) {
+function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate, cookieToken = "") {
   let payload = String(plain || "");
   // Deliver-time OBF expands size a lot and multiplies pack parts → more failure points.
   // Only OBF small scripts that still fit INLINE after expansion. Large scripts use
@@ -1246,9 +1246,10 @@ function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfus
   const keyHex = key.toString("hex");
   const uk = String(userKey || "").toLowerCase().trim();
   // If no key was passed in the URL, resolve script_key at runtime (getgenv / _G)
-  const useGlobalKey = !freeModeFlag && !uk;
+  const cookieModeFlag = Boolean(cookieToken);
+  const useGlobalKey = !freeModeFlag && !cookieModeFlag && !uk;
 
-  const keyResolveLua = freeModeFlag
+  const keyResolveLua = freeModeFlag || cookieModeFlag
     ? `local uk = ""`
     : useGlobalKey
       ? `local uk = nil
@@ -1288,6 +1289,16 @@ uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
 
   const hwidBlock = freeModeFlag
     ? `pcall(function() httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&hwid=")} .. hwid) end)`
+    : cookieModeFlag
+      ? `do
+  local ok,body = pcall(function()
+    return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&cookie=" + encodeURIComponent(cookieToken) + "&hwid=")} .. hwid)
+  end)
+  if not ok or type(body) ~= "string" or body == "" then if lp then lp:Kick("[Kyperum] Cookie Access Check Failed") end return end
+  local data = nil
+  pcall(function() data = HttpService:JSONDecode(body) end)
+  if type(data) ~= "table" or not data.valid then if lp then lp:Kick("[Kyperum] Cookie Access Expired") end return end
+end`
     : `do
   local ok,body = pcall(function()
     return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify("&hwid=")} .. hwid)
@@ -1404,7 +1415,7 @@ run(decrypt(enc))
   const parts = Math.max(1, Math.ceil(plainLen / CHUNK));
   // Never embed user key in the static URL when resolving from global script_key
   const partBase = base + "/api/loader/" + scriptId + ".lua?pack=1&seed=" + seed + "&kh=" + keyHex + "&psz=" + CHUNK
-    + (freeModeFlag || useGlobalKey ? "" : "&key=" + encodeURIComponent(uk));
+    + (cookieModeFlag ? "&cookie=" + encodeURIComponent(cookieToken) : (freeModeFlag || useGlobalKey ? "" : "&key=" + encodeURIComponent(uk)));
 
   return `-- Kyperum secure loader v5-pack
 local HttpService=game:GetService("HttpService")
@@ -2540,7 +2551,7 @@ app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
 // ==================== HWID ENDPOINTS ====================
 
 app.get("/api/hwid/check", (req, res) => {
-  const { scriptId, key, hwid } = req.query;
+  const { scriptId, key, hwid, cookie } = req.query;
 
   if (!scriptId || !hwid) {
     return res.type("application/json").json({ valid: false, reason: "Missing params" });
@@ -2553,6 +2564,12 @@ app.get("/api/hwid/check", (req, res) => {
   if (isFreeMode) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: null, username: null });
     return res.json({ valid: true, freeMode: true });
+  }
+
+  const cookieEntry = cookie ? readBotConfig().cookieAccess?.[String(cookie)] : null;
+  if (cookieEntry && String(cookieEntry.scriptId) === String(scriptId) && (!cookieEntry.expiry || new Date(cookieEntry.expiry) >= new Date())) {
+    triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: cookieEntry.userId, username: cookieEntry.username });
+    return res.json({ valid: true, cookieAccess: true });
   }
 
   if (!key) {
@@ -2682,6 +2699,21 @@ app.delete("/api/webhook/delete", requireInternalSecret, (req, res) => {
   res.json({ success: true });
 });
 
+app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
+  const { scriptId, userId, username } = req.body || {};
+  const durationMs = req.body?.durationMs == null ? null : Number(req.body.durationMs);
+  if (!scriptId || !userId) return res.status(400).json({ error: "scriptId and userId required" });
+  if (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 1)) return res.status(400).json({ error: "durationMs must be positive or null" });
+  const script = readDB().find(s => String(s.id) === String(scriptId));
+  if (!script) return res.status(404).json({ error: "script not found" });
+  const token = crypto.randomBytes(32).toString("hex");
+  const botConfig = readBotConfig();
+  if (!botConfig.cookieAccess) botConfig.cookieAccess = {};
+  botConfig.cookieAccess[token] = { scriptId: String(scriptId), userId: String(userId), username: String(username || "Unknown"), expiry: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString(), createdAt: new Date().toISOString() };
+  await writeBotConfig(botConfig);
+  res.json({ success: true, token });
+});
+
 // ==================== LOADER ENDPOINT ====================
 
 app.get("/api/loader/:id.lua", (req, res) => {
@@ -2726,6 +2758,8 @@ return`;
   const userAgent = (req.headers["user-agent"] || "").toLowerCase();
   const accept = (req.headers.accept || "").toLowerCase();
   const hasKey = typeof req.query.key === "string";
+  const hasCookie = typeof req.query.cookie === "string";
+  const cookieToken = hasCookie ? String(req.query.cookie) : "";
   const hasUid = typeof req.query.uid === "string";
   const isChunkReq = typeof req.query.chunk === "string";
   const isKnownExecutor = userAgent.includes("roblox") || userAgent.includes("lua")
@@ -2738,11 +2772,23 @@ return`;
     || userAgent.includes("executor") || userAgent.includes("httpget");
   const isPackQuery = req.query.pack === "1" || req.query.pack === "true";
   // Treat pack/chunk/key as loader traffic — never return the HTML "copy loader" page
-  const isBrowserNav = accept.includes("text/html") && !hasKey && !hasUid && !isChunkReq && !isPackQuery && !req.query.raw;
-  const isLoaderRequest = !isBrowserNav || isKnownExecutor || hasKey || hasUid || isChunkReq || isPackQuery || req.query.raw === "1";
+  const isBrowserNav = accept.includes("text/html") && !hasKey && !hasCookie && !hasUid && !isChunkReq && !isPackQuery && !req.query.raw;
+  const isLoaderRequest = !isBrowserNav || isKnownExecutor || hasKey || hasCookie || hasUid || isChunkReq || isPackQuery || req.query.raw === "1";
+
+  function validateCookieAccess(token) {
+    if (!token) return null;
+    const entry = readBotConfig().cookieAccess?.[token];
+    if (!entry || String(entry.scriptId) !== String(scriptId)) return null;
+    if (entry.expiry && new Date(entry.expiry) < new Date()) return null;
+    return entry;
+  }
+
+  const cookieAccess = validateCookieAccess(cookieToken);
+  if (hasCookie && !cookieAccess) return sendLua(kickPlayer("Cookie Access Expired"));
+  const cookieMode = !!cookieAccess;
 
   function validateKey(providedKey) {
-    if (isFreeMode) return { ok: true };
+    if (isFreeMode || cookieMode) return { ok: true };
     if (!providedKey) return { ok: false, reason: "No Key Provided" };
     const allKeys = readKeys();
     const keyData = findKeyRecord(allKeys, providedKey, scriptId);
@@ -2923,7 +2969,7 @@ ${sourceCode}`;
     try {
       const doObf = script.obfuscated === true;
       // Empty providedKey → loader reads global script_key (preferred public format)
-      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf);
+      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf, cookieAccess ? cookieToken : "");
       return sendLua(boot);
     } catch (e) {
       console.error("buildSecureLoader failed:", e);

@@ -559,6 +559,7 @@ const buyerRoleTempData = new Map();
 const freeModeTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
+const cookieGames = new Map();
 
 // ==================== SINGLE CLIENT ====================
 const clients = []; // semua Client yang aktif
@@ -1065,6 +1066,15 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   new SlashCommandBuilder()
+    .setName("cookiegame")
+    .setDescription("Create a Cookie Game to grant direct script access to the winner")
+    .addStringOption(o =>
+      o.setName("duration")
+        .setDescription("Winner access: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
     .setName("logs")
     .setDescription("Create #kyperum-registro for script execution logs"),
 ].map(c => c.toJSON());
@@ -1148,6 +1158,93 @@ async function getOrCreateLogChannel(guild) {
   });
 }
 
+function parseCookieDuration(input) {
+  const raw = String(input || "").trim().toLowerCase();
+  if (!raw) return null;
+  const match = raw.match(/^(\d+)\s*(mo|m|h|d|y)$/);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  if (!Number.isSafeInteger(value) || value < 1) return undefined;
+  const unitMs = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000, mo: 30 * 24 * 60 * 60 * 1000, y: 365 * 24 * 60 * 60 * 1000 };
+  return value * unitMs[match[2]];
+}
+
+function formatCookieDuration(durationMs) {
+  if (!durationMs) return "permanent";
+  const units = [[365 * 24 * 60 * 60 * 1000, "year(s)"], [30 * 24 * 60 * 60 * 1000, "month(s)"], [24 * 60 * 60 * 1000, "day(s)"], [60 * 60 * 1000, "hour(s)"], [60 * 1000, "minute(s)"]];
+  const unit = units.find(([ms]) => durationMs % ms === 0) || units[units.length - 1];
+  return `${Math.round(durationMs / unit[0])} ${unit[1]}`;
+}
+
+async function startCookieGame(channel, script, ownerId, durationMs) {
+  const embed = new EmbedBuilder()
+    .setTitle("🍪 Cookie Game")
+    .setDescription(`**(10-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`)
+    .setColor(0x2ECC71)
+    .setFooter({ text: `Kyperum • ${script.name}` });
+  const message = await channel.send({ embeds: [embed] });
+  const game = { messageId: message.id, channelId: channel.id, scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
+  cookieGames.set(message.id, game);
+
+  let remaining = 10;
+  const timer = setInterval(async () => {
+    remaining -= 1;
+    if (!cookieGames.has(message.id)) return clearInterval(timer);
+    if (remaining > 0) {
+      await message.edit({ embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` })] }).catch(() => {});
+      return;
+    }
+    clearInterval(timer);
+    game.ready = true;
+    await message.edit({
+      embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` })],
+      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookiegame:${message.id}`).setLabel("🍪").setEmoji("🍪").setStyle(ButtonStyle.Success))]
+    }).catch(() => {});
+  }, 1000);
+  return message;
+}
+
+async function handleCookieGameClick(interaction) {
+  await interaction.deferReply({ ephemeral: true }).catch(() => {});
+  const messageId = String(interaction.customId || "").split(":")[1];
+  const game = cookieGames.get(messageId);
+  if (!game) return interaction.editReply({ content: "❌ This Cookie Game is no longer active." }).catch(() => {});
+  if (!game.ready) return interaction.editReply({ content: "⏳ Wait until the countdown finishes." }).catch(() => {});
+  if (game.claiming || game.winner) return interaction.editReply({ content: `🔒 The cookie is already locked. Winner: <@${game.winner}>.` }).catch(() => {});
+  game.claiming = true;
+
+  try {
+    const result = await axios.post(`${CONFIG.apiBase}/api/cookiegame/grant`, {
+      scriptId: game.scriptId,
+      userId: interaction.user.id,
+      username: interaction.user.username,
+      durationMs: game.durationMs
+    }, { headers: internalHeaders, timeout: 8000 });
+    game.winner = interaction.user.id;
+    cookieGames.delete(messageId);
+
+    const channel = await interaction.client.channels.fetch(game.channelId).catch(() => null);
+    if (channel) {
+      await channel.messages.edit(messageId, {
+        embeds: [new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${interaction.user.username}) a the win of the script (${game.scriptName})**`).setColor(0x2ECC71).setFooter({ text: `Access: ${formatCookieDuration(game.durationMs)}` })],
+        components: []
+      }).catch(() => {});
+    }
+
+    const loaderUrl = `${CONFIG.apiBase}/api/loader/${game.scriptId}.lua?cookie=${encodeURIComponent(result.data.token)}`;
+    return interaction.editReply({ content: `🏆 Ganaste **${game.scriptName}**.\nAcceso: **${formatCookieDuration(game.durationMs)}**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
+  } catch (err) {
+    game.claiming = false;
+    console.error(`❌ Cookie Game grant failed: ${describeAxiosError(err)}`);
+    return interaction.editReply({ content: "❌ No se pudo conceder el acceso. Inténtalo otra vez." }).catch(() => {});
+  }
+}
+
+async function createCookieGameFromInteraction(interaction, script, durationMs) {
+  const message = await startCookieGame(interaction.channel, script, interaction.user.id, durationMs);
+  return interaction.editReply({ content: `✅ Cookie Game creado para **${script.name}**. La cuenta regresiva comenzó en el canal.` }).catch(() => {});
+}
+
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
@@ -1168,6 +1265,10 @@ async function handleInteraction(interaction) {
     }
 
     if (await extras.handle(interaction)) return;
+
+    if (interaction.isButton() && String(interaction.customId || "").startsWith("cookiegame:")) {
+      return handleCookieGameClick(interaction);
+    }
 
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && interaction.guild) {
       let sid = null;
@@ -1665,6 +1766,21 @@ async function handleInteraction(interaction) {
         }
       }
 
+      if (interaction.customId.startsWith("cookiegame_select:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const durationValue = Number(interaction.customId.split(":")[1] || 0);
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const scriptId = interaction.values[0];
+          const script = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!script) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
+          return createCookieGameFromInteraction(interaction, script, durationValue || null);
+        } catch (err) {
+          console.error(`❌ cookiegame_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create Cookie Game." }).catch(() => {});
+        }
+      }
+
       if (interaction.customId === "logs_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
@@ -2158,6 +2274,28 @@ async function handleInteraction(interaction) {
           }).catch(() => {});
         } catch {
           return interaction.editReply({ content: "❌ Failed to open free mode menu." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "cookiegame") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const rawDuration = interaction.options.getString("duration");
+          const durationMs = parseCookieDuration(rawDuration);
+          if (durationMs === undefined) {
+            return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo` o `1y`. Sin duración = permanente." }).catch(() => {});
+          }
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`cookiegame_select:${durationMs || 0}`).setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+          return interaction.editReply({ content: "Selecciona el script para el Cookie Game:", components: [new ActionRowBuilder().addComponents(select)] }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ cookiegame failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to create Cookie Game." }).catch(() => {});
         }
       }
 
