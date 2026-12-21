@@ -1522,11 +1522,11 @@ const CSS = `
   --panel2:#17151d;
   --line:rgba(255,255,255,.08);
   --line2:rgba(255,255,255,.14);
-  --gold:#ffb340;
-  --amber:#ff7a1a;
-  --violet:#8b5cf6;
-  --violet2:#a855f7;
-  --cyan:#22d3ee;
+  --gold:#39e879;
+  --amber:#16a34a;
+  --violet:#22c55e;
+  --violet2:#4ade80;
+  --cyan:#86efac;
   --ink:#f8f6f2;
   --mute:#9b94a8;
   --mute2:#6b6478;
@@ -1537,10 +1537,10 @@ const CSS = `
   --radius-lg:22px;
   --shadow-sm:0 2px 10px rgba(0,0,0,.25);
   --shadow-md:0 16px 48px rgba(0,0,0,.45);
-  --shadow-glow:0 0 60px rgba(255,179,64,.12);
-  --grad-gold:linear-gradient(135deg,#ffcf6e 0%,#ff9d2e 55%,#ff7a1a 100%);
-  --grad-violet:linear-gradient(135deg,#a78bfa 0%,#8b5cf6 55%,#7c3aed 100%);
-  --grad-mesh:radial-gradient(1200px 700px at 85% -10%,rgba(255,179,64,.14),transparent 55%),radial-gradient(900px 600px at -5% 20%,rgba(139,92,246,.12),transparent 55%),radial-gradient(700px 500px at 50% 110%,rgba(34,211,238,.06),transparent 60%);
+  --shadow-glow:0 0 70px rgba(57,232,121,.18);
+  --grad-gold:linear-gradient(135deg,#86efac 0%,#39e879 52%,#16a34a 100%);
+  --grad-violet:linear-gradient(135deg,#bbf7d0 0%,#4ade80 55%,#16a34a 100%);
+  --grad-mesh:radial-gradient(1200px 700px at 85% -10%,rgba(57,232,121,.16),transparent 55%),radial-gradient(900px 600px at -5% 20%,rgba(22,163,74,.13),transparent 55%),radial-gradient(700px 500px at 50% 110%,rgba(134,239,172,.06),transparent 60%);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -1553,7 +1553,7 @@ body{
 a{color:inherit;text-decoration:none}
 button,input,textarea{font-family:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:4px}
-::selection{background:rgba(255,179,64,.3);color:#fff}
+::selection{background:rgba(57,232,121,.3);color:#fff}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-track{background:var(--bg)}
 ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:99px}
@@ -1564,11 +1564,11 @@ button,input,textarea{font-family:inherit}
 .nav{position:sticky;top:0;z-index:50;background:rgba(7,6,8,.72);backdrop-filter:blur(20px) saturate(140%);border-bottom:1px solid var(--line)}
 .nav-in{display:flex;align-items:center;gap:28px;height:68px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:-.4px;font-family:'Sora',sans-serif}
-.brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:17px;background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 18px rgba(255,154,30,.35);font-weight:800}
+.brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:17px;background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 18px rgba(57,232,121,.35);font-weight:800}
 .nav-links{display:flex;gap:2px;margin-left:8px;flex:1}
 .nav-links a{padding:9px 15px;border-radius:10px;font-size:14px;color:var(--mute);font-weight:500;transition:color .18s,background .18s;position:relative}
 .nav-links a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
-.nav-links a.on{color:var(--gold);background:rgba(255,179,64,.08)}
+.nav-links a.on{color:var(--gold);background:rgba(57,232,121,.08)}
 .nav-right{display:flex;align-items:center;gap:12px}
 .avatar{width:33px;height:33px;border-radius:50%;border:2px solid var(--line2);box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .burger{display:none;background:none;border:1px solid var(--line2);color:var(--ink);width:40px;height:40px;border-radius:11px;font-size:18px;cursor:pointer;transition:border-color .15s}
@@ -1586,8 +1586,8 @@ button,input,textarea{font-family:inherit}
 .btn:hover{transform:translateY(-2px)}
 .btn:active{transform:translateY(0)}
 .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
-.btn-gold{background:var(--grad-gold);color:#1a1100;box-shadow:0 10px 30px rgba(255,154,30,.28),inset 0 1px 0 rgba(255,255,255,.3)}
-.btn-gold:hover{filter:brightness(1.07);box-shadow:0 14px 36px rgba(255,154,30,.4)}
+.btn-gold{background:var(--grad-gold);color:#1a1100;box-shadow:0 10px 30px rgba(57,232,121,.28),inset 0 1px 0 rgba(255,255,255,.3)}
+.btn-gold:hover{filter:brightness(1.07);box-shadow:0 14px 36px rgba(57,232,121,.4)}
 .btn-ghost{background:rgba(255,255,255,.03);border-color:var(--line2);color:var(--ink);backdrop-filter:blur(8px)}
 .btn-ghost:hover{background:rgba(255,255,255,.07);border-color:var(--gold)}
 .btn-discord{background:#5865F2;color:#fff;box-shadow:0 10px 26px rgba(88,101,242,.3)}
@@ -1595,7 +1595,7 @@ button,input,textarea{font-family:inherit}
 .btn-sm{padding:9px 15px;font-size:13px;border-radius:10px}
 .btn-block{width:100%}
 .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.1px}
-.badge.prem{background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 14px rgba(255,154,30,.3)}
+.badge.prem{background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 14px rgba(57,232,121,.3)}
 .badge.free{background:rgba(255,255,255,.05);border:1px solid var(--line2);color:var(--mute)}
 
 /* ===== HERO ===== */
@@ -1609,8 +1609,8 @@ button,input,textarea{font-family:inherit}
 .hero-stats span{font-size:13px;color:var(--mute2);font-weight:500}
 @media(max-width:860px){.hero{grid-template-columns:1fr;padding:52px 0 40px;gap:36px}}
 
-.term{border:1px solid var(--line2);border-radius:var(--radius-lg);background:#0a090c;box-shadow:var(--shadow-md),0 0 0 1px rgba(255,179,64,.06),var(--shadow-glow);overflow:hidden;position:relative}
-.term::before{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,179,64,.04),transparent 40%);pointer-events:none}
+.term{border:1px solid var(--line2);border-radius:var(--radius-lg);background:#0a090c;box-shadow:var(--shadow-md),0 0 0 1px rgba(57,232,121,.06),var(--shadow-glow);overflow:hidden;position:relative}
+.term::before{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(57,232,121,.04),transparent 40%);pointer-events:none}
 .term-bar{display:flex;align-items:center;gap:7px;padding:13px 17px;border-bottom:1px solid var(--line);background:var(--panel)}
 .term-bar s{width:10px;height:10px;border-radius:50%;background:var(--line2);text-decoration:none}
 .term-bar span{margin-left:8px;font-size:12px;color:var(--mute2);font-family:var(--mono)}
@@ -1636,12 +1636,12 @@ button,input,textarea{font-family:inherit}
 .rows p{color:var(--mute);font-size:14px;margin-top:6px;margin-left:16px}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:40px;counter-reset:s}
 .steps>div{padding:26px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);counter-increment:s;transition:border-color .2s,transform .2s,box-shadow .2s;position:relative;overflow:hidden}
-.steps>div:hover{border-color:rgba(255,179,64,.35);transform:translateY(-3px);box-shadow:var(--shadow-md)}
-.steps>div::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--grad-gold);color:#1a1100;font-weight:800;font-size:14px;margin-bottom:16px;box-shadow:0 6px 18px rgba(255,154,30,.3)}
+.steps>div:hover{border-color:rgba(57,232,121,.35);transform:translateY(-3px);box-shadow:var(--shadow-md)}
+.steps>div::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--grad-gold);color:#1a1100;font-weight:800;font-size:14px;margin-bottom:16px;box-shadow:0 6px 18px rgba(57,232,121,.3)}
 .steps h3{font-size:16.5px;font-family:'Sora',sans-serif}.steps p{color:var(--mute);font-size:14px;margin-top:8px}
 @media(max-width:860px){.steps{grid-template-columns:1fr}}
-.cta-band{margin:0 0 80px;padding:48px 36px;border-radius:24px;border:1px solid rgba(255,179,64,.25);background:linear-gradient(135deg,rgba(255,179,64,.1),rgba(139,92,246,.05));display:flex;align-items:center;justify-content:space-between;gap:26px;flex-wrap:wrap;position:relative;overflow:hidden}
-.cta-band::before{content:"";position:absolute;top:-50%;right:-10%;width:300px;height:300px;background:radial-gradient(circle,rgba(255,179,64,.15),transparent 70%);pointer-events:none}
+.cta-band{margin:0 0 80px;padding:48px 36px;border-radius:24px;border:1px solid rgba(57,232,121,.25);background:linear-gradient(135deg,rgba(57,232,121,.1),rgba(22,163,74,.05));display:flex;align-items:center;justify-content:space-between;gap:26px;flex-wrap:wrap;position:relative;overflow:hidden}
+.cta-band::before{content:"";position:absolute;top:-50%;right:-10%;width:300px;height:300px;background:radial-gradient(circle,rgba(57,232,121,.15),transparent 70%);pointer-events:none}
 .cta-band h2{font-family:'Sora',sans-serif;font-size:27px;letter-spacing:-.8px}
 .cta-band p{color:var(--mute);margin-top:8px}
 
@@ -1652,7 +1652,7 @@ button,input,textarea{font-family:inherit}
 @media(max-width:760px){.plans{grid-template-columns:1fr}}
 .plan{padding:32px;border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--panel);position:relative;transition:transform .2s,border-color .2s}
 .plan:hover{transform:translateY(-3px)}
-.plan.prem{border-color:rgba(255,179,64,.5);background:linear-gradient(165deg,#1d170d,#120f0f 60%);box-shadow:0 0 70px rgba(255,179,64,.1)}
+.plan.prem{border-color:rgba(57,232,121,.5);background:linear-gradient(165deg,#0d2115,#0c1210 60%);box-shadow:0 0 70px rgba(57,232,121,.1)}
 .plan h3{font-size:21px;display:flex;align-items:center;gap:10px;font-family:'Sora',sans-serif}
 .price{margin:16px 0 4px;font-size:36px;font-weight:800;letter-spacing:-1.2px;font-family:'Sora',sans-serif}
 .price small{font-size:14px;color:var(--mute);font-weight:500;letter-spacing:0}
@@ -1663,7 +1663,7 @@ button,input,textarea{font-family:inherit}
 .plan li::before{content:"✓";position:absolute;left:0;color:var(--ok);font-weight:800}
 .plan li.no{color:var(--mute2)}
 .plan li.no::before{content:"✕";color:var(--bad)}
-.plan code{font-family:var(--mono);font-size:12px;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.22);color:var(--gold);padding:2px 7px;border-radius:6px}
+.plan code{font-family:var(--mono);font-size:12px;background:rgba(57,232,121,.1);border:1px solid rgba(57,232,121,.22);color:var(--gold);padding:2px 7px;border-radius:6px}
 .buy{margin-top:60px;display:grid;grid-template-columns:1fr 1fr;gap:22px}
 @media(max-width:760px){.buy{grid-template-columns:1fr}}
 .box{padding:28px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);transition:border-color .2s}
@@ -1690,11 +1690,11 @@ button,input,textarea{font-family:inherit}
 .h-row h2{font-size:20px;letter-spacing:-.5px;font-family:'Sora',sans-serif}
 .h-row .ln{flex:1;height:1px;background:var(--line)}
 .alert{padding:15px 19px;border-radius:14px;border:1px solid rgba(255,85,102,.3);background:rgba(255,85,102,.06);font-size:14px;margin-bottom:17px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.alert.gold{border-color:rgba(255,179,64,.3);background:rgba(255,179,64,.06)}
+.alert.gold{border-color:rgba(57,232,121,.3);background:rgba(57,232,121,.06)}
 .form{padding:26px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);display:grid;grid-template-columns:1fr 1fr;gap:13px}
 @media(max-width:700px){.form{grid-template-columns:1fr}}
 input,textarea{width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:14px 15px;font-size:14px;transition:border-color .15s,box-shadow .15s}
-input:focus,textarea:focus{border-color:var(--gold);outline:none;box-shadow:0 0 0 3px rgba(255,179,64,.1)}
+input:focus,textarea:focus{border-color:var(--gold);outline:none;box-shadow:0 0 0 3px rgba(57,232,121,.1)}
 textarea{grid-column:1/-1;min-height:175px;resize:vertical;font-family:var(--mono);font-size:12.5px}
 .file-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .file-row label{cursor:pointer}
@@ -1705,13 +1705,13 @@ input[type=file]{display:none}
 .sc{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);transition:border-color .18s,box-shadow .18s,transform .18s}
 .sc:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:var(--shadow-sm)}
 .sc-info{display:flex;align-items:center;gap:13px;min-width:0}
-.sc-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--grad-gold);font-size:20px;flex-shrink:0;box-shadow:0 6px 18px rgba(255,154,30,.28)}
+.sc-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--grad-gold);font-size:20px;flex-shrink:0;box-shadow:0 6px 18px rgba(57,232,121,.28)}
 .sc-name{font-weight:700;font-size:15px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Sora',sans-serif}
 .sc-st{font-size:12px;font-weight:600}
 .sc-st.on{color:var(--ok)}.sc-st.off{color:var(--bad)}
 .sc-up{font-size:11px;color:var(--mute2)}
 .dots{width:36px;height:36px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--gold);font-size:20px;cursor:pointer;transition:background .15s}
-.dots:hover{background:rgba(255,179,64,.08)}
+.dots:hover{background:rgba(57,232,121,.08)}
 .menu{display:none;position:absolute;right:12px;top:60px;z-index:20;width:200px;padding:6px;border:1px solid var(--line2);border-radius:var(--radius);background:var(--panel2);box-shadow:var(--shadow-md)}
 .menu.show{display:block}
 .menu button{display:block;width:100%;text-align:left;padding:11px 13px;border:none;border-radius:9px;background:transparent;color:var(--ink);font-size:13px;cursor:pointer;transition:background .15s,color .15s}
@@ -1729,8 +1729,8 @@ input[type=file]{display:none}
 
 .center{min-height:calc(100vh - 68px);display:grid;place-items:center;padding:32px 0}
 .card{width:min(460px,100%);padding:38px 32px;border:1px solid var(--line2);border-radius:var(--radius-lg);background:var(--panel);box-shadow:var(--shadow-md);position:relative;overflow:hidden}
-.card::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,179,64,.5),transparent)}
-.card::after{content:"";position:absolute;top:-30%;left:50%;transform:translateX(-50%);width:260px;height:260px;background:radial-gradient(circle,rgba(255,179,64,.08),transparent 70%);pointer-events:none}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;background:linear-gradient(90deg,transparent,rgba(57,232,121,.5),transparent)}
+.card::after{content:"";position:absolute;top:-30%;left:50%;transform:translateX(-50%);width:260px;height:260px;background:radial-gradient(circle,rgba(57,232,121,.08),transparent 70%);pointer-events:none}
 .card h1{font-size:27px;letter-spacing:-1px;font-family:'Sora',sans-serif}
 .card p{color:var(--mute);font-size:14px;margin-top:9px}
 .card .stack{display:grid;gap:12px;margin-top:24px}
@@ -1749,6 +1749,15 @@ input[type=file]{display:none}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.ok{border-color:rgba(52,224,122,.5)}.toast.err{border-color:rgba(255,85,102,.5)}
 
+.footer-mark{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:4px;border-radius:7px;background:var(--grad-gold);color:#061109;font-weight:900;box-shadow:0 0 18px rgba(57,232,121,.42)}
+.profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:26px}
+.profile-card{position:relative;padding:25px;border:1px solid var(--line);border-radius:var(--radius-lg);background:linear-gradient(145deg,rgba(57,232,121,.07),var(--panel) 45%);box-shadow:0 0 34px rgba(57,232,121,.06);overflow:hidden}
+.profile-card::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);opacity:.7}
+.profile-identity{grid-column:1/-1;display:flex;align-items:center;gap:16px}
+.profile-avatar{width:72px;height:72px;border-radius:22px;border:2px solid rgba(57,232,121,.65);box-shadow:0 0 28px rgba(57,232,121,.25)}
+.profile-card h2{font-family:'Sora',sans-serif;font-size:22px}.profile-card strong{display:block;margin:8px 0 5px;font-family:'Sora',sans-serif;font-size:20px}.profile-card p{color:var(--mute);font-size:13px;margin:5px 0 16px}.profile-label{display:block;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:800}.profile-actions{grid-column:1/-1}.quick-links{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}.quick-links a{padding:13px 14px;border-radius:12px;border:1px solid var(--line2);color:var(--ink);background:rgba(255,255,255,.025);font-size:13px;font-weight:700;transition:.2s}.quick-links a:hover{border-color:var(--gold);color:var(--gold);box-shadow:0 0 20px rgba(57,232,121,.13);transform:translateY(-2px)}
+@media(max-width:700px){.profile-grid{grid-template-columns:1fr}.profile-identity,.profile-actions{grid-column:auto}.profile-identity{align-items:flex-start;flex-wrap:wrap}.quick-links{grid-template-columns:1fr 1fr}}
+
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.term-body .ln{opacity:1}}
 `;
 
@@ -1765,7 +1774,7 @@ function page({ req, title, active, body, script, bare }) {
   const isAdminUser = user && user.id === ADMIN_USER_ID;
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
-    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "👑 Premium" : "Free"}</span>
+    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "K Premium" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
        <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
        <a class="btn btn-ghost btn-sm" href="/logout">Logout</a>`
@@ -1783,15 +1792,15 @@ ${FONTS}
 </head>
 <body>
 <header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/"><i>👑</i>Kingmor</a>
+  <a class="brand" href="/"><i>K</i>Kingmor</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
-    ${link("/#features", "Features", "features")}
+    ${link("/dashboard", "Script (Dashboard)", "dashboard")}
+    ${link("/obf", "Protect Script (OBF Script)", "obf")}
     ${link("/pricing", "Pricing", "pricing")}
     ${link("/redeem", "Redeem Key", "redeem")}
-    ${link("/dashboard", "Dashboard", "dashboard")}
-    ${link("/obf", "OBF Script", "obf")}
+    ${user ? link("/profile", "Perfil", "profile") : ""}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
@@ -1800,8 +1809,8 @@ ${FONTS}
 </div></header>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
-  <span>👑 Kingmor — Lua script protection</span>
-  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
+  <span><strong class="footer-mark">K</strong> Kyperum — Lua script protection</span>
+  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
 </body>
@@ -1834,7 +1843,7 @@ function planCards(currentUser) {
     ${freeBtn}
   </div>
   <div class="plan prem">
-    <h3>Premium <span class="badge prem">👑</span></h3>
+    <h3>Premium <span class="badge prem">K</span></h3>
     <div class="price">${PREMIUM_PRICE_IDR} <small>/ ${PREMIUM_PRICE_USD}</small></div>
     <div class="note">More slots and full seller tools.</div>
     <ul>
@@ -1870,7 +1879,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "Kingmor — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>👑</i>Kingmor</div>
+      <div class="brand" style="justify-content:center;margin-bottom:18px"><i>K</i>Kingmor</div>
       <h1>Log in to Kingmor</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
@@ -1969,7 +1978,7 @@ app.get("/select-bot", (req, res) => {
   const body = `
 <main class="wrap center">
   <div class="card bot-pick-card">
-    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>👑</i>Kingmor</div>
+    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>K</i>Kingmor</div>
     <h1 style="text-align:center">Choose your bot</h1>
     <p style="text-align:center;margin-bottom:28px">Select which bot you want to use. Server counts update automatically when each bot is online.</p>
 
@@ -1990,11 +1999,11 @@ app.get("/select-bot", (req, res) => {
   border:1px solid var(--line2);background:#0e0c0a;
   cursor:pointer;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s
 }
-.bot-row:hover{border-color:rgba(242,193,78,.45);background:#14110e;transform:translateY(-1px)}
+.bot-row:hover{border-color:rgba(57,232,121,.45);background:#14110e;transform:translateY(-1px)}
 .bot-row.selected{
-  border-color:rgba(242,193,78,.7);
-  background:linear-gradient(135deg,rgba(242,193,78,.08),rgba(224,138,0,.04));
-  box-shadow:0 0 0 1px rgba(242,193,78,.25)
+  border-color:rgba(57,232,121,.7);
+  background:linear-gradient(135deg,rgba(57,232,121,.08),rgba(22,163,74,.04));
+  box-shadow:0 0 0 1px rgba(57,232,121,.25)
 }
 .bot-avatar{width:48px;height:48px;border-radius:50%;border:2px solid var(--line2);object-fit:cover;flex-shrink:0}
 .bot-meta{flex:1;min-width:0}
@@ -2499,7 +2508,7 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   entry.redeemedAt = new Date().toISOString();
   writePremiumKeys(keys);
 
-  console.log(`👑 ${finalPlan} key redeemed by ${userId} (${user.username}) → expiry: ${newExpiry || "lifetime"}`);
+  console.log(`K ${finalPlan} key redeemed by ${userId} (${user.username}) → expiry: ${newExpiry || "lifetime"}`);
   res.json({
     success: true,
     plan: finalPlan,
@@ -2652,7 +2661,7 @@ async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
 
     await axios.post(webhookUrl, {
       embeds: [{
-        title: "👑 Script Executed",
+        title: "K Script Executed",
         color: 0xFFD700,
         fields: [
           { name: "📜 Script", value: scriptName, inline: false },
@@ -2661,7 +2670,7 @@ async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
           { name: "🖥️ HWID", value: hwid || "Not provided", inline: false },
         ],
         timestamp: new Date().toISOString(),
-        footer: { text: "Kingmor 👑" },
+        footer: { text: "Kingmor K" },
       }]
     }, { timeout: 5000 });
   } catch (err) {
@@ -2967,7 +2976,7 @@ ${sourceCode}`;
   return res.status(200).send(page({
     req, title: `Kingmor • ${script.name}`, active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%)">
-      <span class="badge prem">👑 Source protected</span>
+      <span class="badge prem">K Source protected</span>
       <h1 style="margin-top:14px">${escapeHtml(script.name)}</h1>
       <p>Copy the loader below and run it in your executor.</p>
       <div class="code">${escapeHtml(loaderDisplay.replace(/\\\\n/g, "\\n"))}</div>
@@ -3165,8 +3174,8 @@ app.get("/", (req, res) => {
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(255,179,64,.3);color:var(--gold)">⚡ Trusted by Roblox script sellers</div>
-      <h1>Ship your Lua scripts behind a <em>key and a lock</em>.</h1>
+      <div class="badge free" style="margin-bottom:18px;border-color:rgba(57,232,121,.3);color:var(--gold)">⚡ Trusted by Roblox script sellers</div>
+      <h1>Protect your Lua scripts with a <em>green key and a lock</em>.</h1>
       <p class="lead">Kingmor keeps your source on the server, hands it only to buyers with a valid key, and binds every key to one device. You manage it all from Discord.</p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
@@ -3227,7 +3236,7 @@ app.get("/", (req, res) => {
     </div>
   </section>
 </main>`;
-  res.send(page({ req, title: "Kingmor — Lua Protection System", active: "home", body }));
+  res.send(page({ req, title: "Kyperum — Lua Protection System", active: "home", body }));
 });
 
 app.get("/pricing", (req, res) => {
@@ -3310,6 +3319,39 @@ async function redeem(){
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Redeem key';}
 }`;
   res.send(page({ req, title: "Kingmor — Redeem Premium", active: "redeem", body, script, bare: true }));
+});
+
+// ==================== PROFILE ====================
+app.get("/profile", requireAuth, (req, res) => {
+  const user = req.session.user;
+  const userId = String(user.id);
+  const premium = isPremium(userId);
+  const entry = readPremium()[userId];
+  const sid = String(req.session.selectedBot || "1");
+  const catalog = getBotCatalog();
+  const bot = catalog.find(b => b.id === sid) || catalog[0];
+  const planText = premium
+    ? (entry && entry.expiry ? `${planLabel(userId)} · until ${fmtDate(entry.expiry)}` : `${planLabel(userId)} · lifetime`)
+    : "Free plan";
+  const body = `
+<main class="wrap" style="padding-bottom:60px">
+  <div class="page-head">
+    <span class="badge prem">K · Account center</span>
+    <h1>Perfil</h1>
+    <p>Administra tu cuenta, tu plan y las conexiones de Kyperum desde un solo lugar.</p>
+  </div>
+  <section class="profile-grid">
+    <div class="profile-card profile-identity">
+      <img class="profile-avatar" src="${escapeHtml(user.avatar)}" alt="">
+      <div><h2>${escapeHtml(user.username)}</h2><p class="mono">Discord ID · ${escapeHtml(user.id)}</p></div>
+      <span class="badge ${premium ? "prem" : "free"}">${premium ? "K Premium" : "Free"}</span>
+    </div>
+    <div class="profile-card"><span class="profile-label">Plan actual</span><strong>${escapeHtml(planText)}</strong><p>Tu nivel controla los límites de scripts, paneles y OBF.</p><a class="btn btn-gold btn-sm" href="/pricing">Ver Pricing</a></div>
+    <div class="profile-card"><span class="profile-label">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p>Conectado a ${getBotServerCount(sid)} servidor${getBotServerCount(sid) === 1 ? "" : "es"}.</p><a class="btn btn-ghost btn-sm" href="/select-bot">Cambiar bot</a></div>
+    <div class="profile-card profile-actions"><span class="profile-label">Acciones rápidas</span><div class="quick-links"><a href="/dashboard">Script Dashboard</a><a href="/obf">Protect Script</a><a href="/redeem">Redeem Key</a><a href="/logout">Cerrar sesión</a></div></div>
+  </section>
+</main>`;
+  res.send(page({ req, title: "Kyperum — Perfil", active: "profile", body }));
 });
 
 // ==================== DASHBOARD ====================
@@ -3498,7 +3540,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     return `
 <div class="sc">
   <div class="sc-info">
-    <div class="sc-ic">👑</div>
+    <div class="sc-ic">K</div>
     <div>
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
@@ -3762,7 +3804,7 @@ app.get("/admin/sources", isAdmin, (req, res) => {
             <div class="src-user-id">ID: ${escapeHtml(u.ownerId)} • ${u.scripts.length} script(s)</div>
           </div>
           <div class="src-user-badges">
-            ${isPremium(u.ownerId) ? '<span class="badge prem">👑 Premium</span>' : '<span class="badge free">Free</span>'}
+            ${isPremium(u.ownerId) ? '<span class="badge prem">K Premium</span>' : '<span class="badge free">Free</span>'}
           </div>
         </div>
         <div class="src-user-body">${scriptCards}</div>
