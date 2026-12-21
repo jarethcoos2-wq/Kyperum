@@ -3407,7 +3407,7 @@ app.get("/profile", requireAuth, (req, res) => {
     ? (entry && entry.expiry ? `${planLabel(userId)} · until ${fmtDate(entry.expiry)}` : `${planLabel(userId)} · lifetime`)
     : "Free plan";
   const ownerControls = isOwnerUser(user)
-    ? `<div class="profile-card profile-actions"><span class="profile-label">Owner tools</span><strong>Administración de Kyperum</strong><p>Accede a las herramientas privadas del owner.</p><div class="quick-links"><a href="/admin/sources">🧙 Player</a><a href="/admin/dashboard">🥷 Secret Admin</a></div></div>`
+    ? `<div class="profile-card profile-actions"><span class="profile-label">Owner tools</span><strong>Administración de Kyperum</strong><p>Accede a las herramientas privadas del owner.</p><div class="quick-links"><a href="/admin">Admin</a><a href="/admin/sources">🧙 Player</a><a href="/admin/dashboard">🥷 Secret Admin</a></div></div>`
     : "";
   const body = `
 <main class="wrap" style="padding-bottom:60px">
