@@ -31,37 +31,19 @@ function botInviteUrl(clientId) {
 }
 
 const BOT_1_CLIENT_ID = process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370";
-const BOT_2_CLIENT_ID = process.env.DISCORD_CLIENT_ID_2 || "1555752792113811506";
-const BOT_3_CLIENT_ID = process.env.DISCORD_CLIENT_ID_3 || "";
-const BOT_4_CLIENT_ID = process.env.DISCORD_CLIENT_ID_4 || "";
 
 const BOT_INVITE = process.env.BOT_INVITE_1 || botInviteUrl(BOT_1_CLIENT_ID);
-const BOT_INVITE_2 = process.env.BOT_INVITE_2 || botInviteUrl(BOT_2_CLIENT_ID);
-const BOT_INVITE_3 = process.env.BOT_INVITE_3 || botInviteUrl(BOT_3_CLIENT_ID);
-const BOT_INVITE_4 = process.env.BOT_INVITE_4 || botInviteUrl(BOT_4_CLIENT_ID);
 
 const BOT_1_NAME = process.env.BOT_1_NAME || "Kingmor";
 const BOT_1_TAG = process.env.BOT_1_TAG || "Kingmor#0001";
 const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "https://cdn.discordapp.com/embed/avatars/0.png";
-const BOT_2_NAME = process.env.BOT_2_NAME || "Kingmor Alt";
-const BOT_2_TAG = process.env.BOT_2_TAG || "Kingmor#0002";
-const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "https://cdn.discordapp.com/embed/avatars/1.png";
-const BOT_3_NAME = process.env.BOT_3_NAME || "Kingmor Bot 3";
-const BOT_3_TAG = process.env.BOT_3_TAG || "Kingmor#0003";
-const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "https://cdn.discordapp.com/embed/avatars/2.png";
-const BOT_4_NAME = process.env.BOT_4_NAME || "Kingmor Bot 4";
-const BOT_4_TAG = process.env.BOT_4_TAG || "Kingmor#0004";
-const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "https://cdn.discordapp.com/embed/avatars/3.png";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
 
-/** Catalog of selectable bots for the website */
+/** Catalog containing the single Discord bot used by the website */
 function getBotCatalog() {
   return [
     { id: "1", name: BOT_1_NAME, tag: BOT_1_TAG, avatar: BOT_1_AVATAR, invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-    { id: "2", name: BOT_2_NAME, tag: BOT_2_TAG, avatar: BOT_2_AVATAR, invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: true },
-    { id: "3", name: BOT_3_NAME, tag: BOT_3_TAG, avatar: BOT_3_AVATAR, invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-    { id: "4", name: BOT_4_NAME, tag: BOT_4_TAG, avatar: BOT_4_AVATAR, invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
   ];
 }
 
@@ -408,7 +390,7 @@ async function upsertDiscordUser(discordUser) {
     id: String(discordUser.id),
     username: discordUser.username,
     avatar,
-    selectedBot: selectedBot && ["1","2","3","4"].includes(String(selectedBot)) ? String(selectedBot) : null,
+    selectedBot: selectedBot === "1" ? "1" : null,
   };
 }
 
@@ -1483,10 +1465,8 @@ function checkApiSecret(req) {
 }
 function requireAuth(req, res, next) {
   if (!req.session || !req.session.user) return res.redirect("/login");
-  // After login, user must select a bot first
-  if (!req.session.selectedBot && req.path !== "/select-bot" && !req.path.startsWith("/api/")) {
-    return res.redirect("/select-bot");
-  }
+  // Kyperum runs with one Discord bot only.
+  if (!req.session.selectedBot) req.session.selectedBot = "1";
   next();
 }
 function isAdmin(req, res, next) {
@@ -1924,9 +1904,7 @@ app.get("/auth/discord/callback", async (req, res) => {
     if (persistentUser.selectedBot) {
       req.session.selectedBot = persistentUser.selectedBot;
     }
-    if (!req.session.selectedBot) {
-      return res.redirect("/select-bot");
-    }
+    req.session.selectedBot = "1";
     res.redirect("/dashboard");
   } catch (err) {
     console.error("Discord OAuth error:", err?.response?.data || err.message);
@@ -1938,120 +1916,33 @@ app.get("/logout", (req, res) => {
   req.session.destroy(() => res.redirect("/"));
 });
 
-// ==================== SELECT BOT (after login) ====================
+// ==================== SINGLE BOT ====================
+// Kept as a compatibility route for old bookmarks; there is no bot picker anymore.
 app.get("/select-bot", (req, res) => {
   if (!req.session || !req.session.user) return res.redirect("/login");
-
-  let current = req.session.selectedBot || null;
-  let catalog = [];
-  try {
-    catalog = getBotCatalog();
-  } catch (e) {
-    console.error("getBotCatalog failed:", e);
-    catalog = [
-      { id: "1", name: "Kingmor", tag: "Kingmor#0001", avatar: "https://cdn.discordapp.com/embed/avatars/0.png", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-      { id: "2", name: "Kingmor Alt", tag: "Kingmor#0002", avatar: "https://cdn.discordapp.com/embed/avatars/1.png", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: true },
-      { id: "3", name: "Kingmor Bot 3", tag: "Kingmor#0003", avatar: "https://cdn.discordapp.com/embed/avatars/2.png", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-      { id: "4", name: "Kingmor Bot 4", tag: "Kingmor#0004", avatar: "https://cdn.discordapp.com/embed/avatars/3.png", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
-    ];
-  }
-  const rows = catalog.map((b) => {
-    const count = getBotServerCount(b.id);
-    const selected = current === b.id ? "selected" : "";
-    const status = b.full
-      ? `<div class="bot-status ready">● Ready · <b>${count}</b> server${count === 1 ? "" : "s"}</div>`
-      : `<div class="bot-status available">● Set DISCORD_CLIENT_ID_${b.id} · <b>${count}</b> servers</div>`;
-    const inviteDisabled = (!b.clientId || b.invite === "#") ? "opacity:.5;pointer-events:none" : "";
-    return `
-      <div class="bot-row ${selected}" data-bot="${b.id}" onclick="selectBot('${b.id}')">
-        <img class="bot-avatar" src="${b.avatar}" alt="${escapeHtml(b.tag)}" onerror="this.src='https://cdn.discordapp.com/embed/avatars/0.png'">
-        <div class="bot-meta">
-          <div class="bot-tag">${escapeHtml(b.tag)}</div>
-          ${status}
-        </div>
-        <a class="btn btn-ghost btn-sm bot-invite" style="${inviteDisabled}" href="${b.invite}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Invite</a>
-      </div>`;
-  }).join("");
-
-  const body = `
-<main class="wrap center">
-  <div class="card bot-pick-card">
-    <div class="brand" style="justify-content:center;margin-bottom:8px"><i>K</i>Kyperum</div>
-    <h1 style="text-align:center">Choose your bot</h1>
-    <p style="text-align:center;margin-bottom:28px">Select which bot you want to use. Server counts update automatically when each bot is online.</p>
-
-    <div class="bot-list">
-      ${rows}
-    </div>
-
-    ${current ? `<a class="btn btn-gold btn-block" style="margin-top:22px" href="/dashboard">Continue to Dashboard →</a>` : `<p class="bot-hint">Click a bot row to select it</p>`}
-  </div>
-</main>
-
-<style>
-.bot-pick-card{width:min(520px,100%);padding:36px 28px}
-.bot-list{display:flex;flex-direction:column;gap:12px}
-.bot-row{
-  display:flex;align-items:center;gap:14px;
-  padding:14px 16px;border-radius:14px;
-  border:1px solid var(--line2);background:#0e0c0a;
-  cursor:pointer;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s
-}
-.bot-row:hover{border-color:rgba(57,232,121,.45);background:#14110e;transform:translateY(-1px)}
-.bot-row.selected{
-  border-color:rgba(57,232,121,.7);
-  background:linear-gradient(135deg,rgba(57,232,121,.08),rgba(22,163,74,.04));
-  box-shadow:0 0 0 1px rgba(57,232,121,.25)
-}
-.bot-avatar{width:48px;height:48px;border-radius:50%;border:2px solid var(--line2);object-fit:cover;flex-shrink:0}
-.bot-meta{flex:1;min-width:0}
-.bot-tag{font-weight:700;font-size:15px;letter-spacing:-.2px}
-.bot-status{font-size:12px;margin-top:4px;color:var(--mute)}
-.bot-status.ready{color:var(--ok)}
-.bot-status.available{color:var(--gold)}
-.bot-status b{color:var(--ink);font-weight:700}
-.bot-invite{flex-shrink:0}
-.bot-hint{text-align:center;color:var(--mute);font-size:13px;margin-top:18px}
-</style>
-`;
-
-  const script = `
-async function selectBot(id){
-  try{
-    var r=await fetch('/api/select-bot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bot:id})});
-    var d=await r.json().catch(function(){return {};});
-    if(!r.ok){toast(d.error||'Failed to select bot','err');return;}
-    document.querySelectorAll('.bot-row').forEach(function(el){
-      el.classList.toggle('selected', el.getAttribute('data-bot')===String(id));
-    });
-    toast('Bot selected','ok');
-    setTimeout(function(){ location.href='/dashboard'; }, 350);
-  }catch(e){toast('Server error','err');}
-}
-`;
-
-  res.send(page({ req, title: "Kingmor — Choose bot", active: "", body, script, bare: true }));
+  req.session.selectedBot = "1";
+  res.redirect("/dashboard");
 });
 
 app.post("/api/select-bot", async (req, res) => {
   if (!req.session || !req.session.user) {
     return res.status(401).json({ error: "Not logged in" });
   }
-  const bot = String(req.body?.bot || "");
-  if (!["1", "2", "3", "4"].includes(bot)) {
-    return res.status(400).json({ error: "Bot must be 1, 2, 3, or 4" });
+  const bot = String(req.body?.bot || "1");
+  if (bot !== "1") {
+    return res.status(400).json({ error: "Kyperum uses one Discord bot only" });
   }
-  req.session.selectedBot = bot;
-  if (req.session.user) req.session.user.selectedBot = bot;
+  req.session.selectedBot = "1";
+  if (req.session.user) req.session.user.selectedBot = "1";
   try {
     await pool.query(
       `UPDATE users SET selected_bot = $2, updated_at = NOW() WHERE discord_id = $1`,
-      [String(req.session.user.id), bot]
+      [String(req.session.user.id), "1"]
     );
   } catch (e) {
     console.error("Failed to persist selected_bot:", e.message);
   }
-  res.json({ ok: true, selectedBot: bot });
+  res.json({ ok: true, selectedBot: "1" });
 });
 
 // ==================== API WHOAMI (debug) ====================
@@ -3345,7 +3236,7 @@ app.get("/profile", requireAuth, (req, res) => {
       <span class="badge ${premium ? "prem" : "free"}">${premium ? "K Premium" : "Free"}</span>
     </div>
     <div class="profile-card"><span class="profile-label">Plan actual</span><strong>${escapeHtml(planText)}</strong><p>Tu nivel controla los límites de scripts, paneles y OBF.</p><a class="btn btn-gold btn-sm" href="/pricing">Ver Pricing</a></div>
-    <div class="profile-card"><span class="profile-label">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p>Conectado a ${getBotServerCount(sid)} servidor${getBotServerCount(sid) === 1 ? "" : "es"}.</p><a class="btn btn-ghost btn-sm" href="/select-bot">Cambiar bot</a></div>
+    <div class="profile-card"><span class="profile-label">Bot activo</span><strong>${escapeHtml(bot.tag)}</strong><p>Conectado a ${getBotServerCount(sid)} servidor${getBotServerCount(sid) === 1 ? "" : "es"}.</p><span class="badge free">Single bot</span></div>
     <div class="profile-card profile-actions"><span class="profile-label">Acciones rápidas</span><div class="quick-links"><a href="/dashboard">Script Dashboard</a><a href="/obf">Protect Script</a><a href="/redeem">Redeem Key</a><a href="/logout">Cerrar sesión</a></div></div>
   </section>
 </main>`;
@@ -3573,7 +3464,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
         const cat = getBotCatalog().find(b => b.id === sid) || getBotCatalog()[0];
         const count = getBotServerCount(sid);
         return `<span class="badge prem">Active bot: ${escapeHtml(cat.tag)} · ${count} servers</span>
-      <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
+      <span class="badge free">Single bot</span>
       <a class="btn btn-ghost btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite this bot</a>`;
       })()}
     </div>

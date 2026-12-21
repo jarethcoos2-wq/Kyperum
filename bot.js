@@ -20,46 +20,19 @@ const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
 
-// ==================== MULTI-BOT CONFIG ====================
-// Bot 1: BOT_TOKEN atau BOT_TOKEN_1 + DISCORD_CLIENT_ID / DISCORD_CLIENT_ID_1
-// Bot 2: BOT_TOKEN_2 + DISCORD_CLIENT_ID_2 (opsional, fallback ke DISCORD_CLIENT_ID)
+// ==================== SINGLE BOT CONFIG ====================
+// Kyperum intentionally runs one Discord bot instance only.
 const BOTS = [];
-
 if (process.env.BOT_TOKEN || process.env.BOT_TOKEN_1) {
   BOTS.push({
     id: "1",
-    name: "Bot-1",
+    name: "Kyperum Bot",
     token: process.env.BOT_TOKEN || process.env.BOT_TOKEN_1,
-    clientId: process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370"
+    clientId: process.env.DISCORD_CLIENT_ID || process.env.DISCORD_CLIENT_ID_1 || "1545625902585487370"
   });
 }
-if (process.env.BOT_TOKEN_2) {
-  BOTS.push({
-    id: "2",
-    name: "Bot-2",
-    token: process.env.BOT_TOKEN_2,
-    clientId: process.env.DISCORD_CLIENT_ID_2 || process.env.DISCORD_CLIENT_ID || "1555752792113811506"
-  });
-}
-if (process.env.BOT_TOKEN_3) {
-  BOTS.push({
-    id: "3",
-    name: "Bot-3",
-    token: process.env.BOT_TOKEN_3,
-    clientId: process.env.DISCORD_CLIENT_ID_3 || ""
-  });
-}
-if (process.env.BOT_TOKEN_4) {
-  BOTS.push({
-    id: "4",
-    name: "Bot-4",
-    token: process.env.BOT_TOKEN_4,
-    clientId: process.env.DISCORD_CLIENT_ID_4 || ""
-  });
-}
-
 if (BOTS.length === 0) {
-  console.error("❌ FATAL: Set at least BOT_TOKEN / BOT_TOKEN_1 (optional: BOT_TOKEN_2/3/4)!");
+  console.error("❌ FATAL: Set BOT_TOKEN (or BOT_TOKEN_1) for the single Discord bot!");
   process.exit(1);
 }
 
@@ -77,7 +50,7 @@ if (missing.length > 0) {
 }
 
 CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
-console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
+console.log("🚀 Single-bot mode: one Discord bot will be started");
 
 // Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
 const OWNER_ID = "1485940617342353594";
@@ -587,7 +560,7 @@ const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 
-// ==================== CLIENTS (multi-bot) ====================
+// ==================== SINGLE CLIENT ====================
 const clients = []; // semua Client yang aktif
 
 // ==================== GUILDS LIST ====================
@@ -2709,9 +2682,9 @@ process.on("unhandledRejection", (error) => {
   console.error("❌ Unhandled rejection:", error);
 });
 
-// ==================== START ALL BOTS ====================
-async function startAllBots() {
-  console.log(`🚀 Starting ${BOTS.length} bot(s)...`);
+// ==================== START SINGLE BOT ====================
+async function startBot() {
+  console.log("🚀 Starting the single Discord bot...");
   console.log(`📦 Loading shared data from server (PostgreSQL)...`);
   await initStoreFromServer();
   // Soft refresh cache periodically (does not wipe — only replaces after successful pull)
@@ -2739,21 +2712,16 @@ async function startAllBots() {
     }
   }, 5 * 60 * 1000);
 
-  for (const botConfig of BOTS) {
-    const client = new Client({
-      intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
-    });
-    clients.push(client);
-    attachClientHandlers(client, botConfig);
-
-    // Attach the big interactionCreate handler (defined below in original code)
-    // We re-bind it after the handler is defined by moving the listener registration here is hard;
-    // so we will register it right after the original client.on("interactionCreate"...) is replaced.
-    client.login(botConfig.token).catch(err => {
-      console.error(`❌ [${botConfig.name}] Login failed:`, err.message);
-    });
-  }
+  const botConfig = BOTS[0];
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  });
+  clients.push(client);
+  attachClientHandlers(client, botConfig);
+  client.login(botConfig.token).catch(err => {
+    console.error(`❌ [${botConfig.name}] Login failed:`, err.message);
+  });
 }
 
 // Note: interactionCreate is still attached later; we will fix that next.
-startAllBots();
+startBot();
