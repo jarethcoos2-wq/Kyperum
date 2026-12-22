@@ -935,9 +935,9 @@ function obfuscateLua(plainSource, seedBuf) {
     v[k] = id();
   }
 
-  // --- ANTI-STATIC: mask each 32-byte key by XOR with a random 32-byte mask ---
+  // --- ANTI-STATIC: mask each 32-byte key with modular addition ---
   // Output: two arrays of 32 ints each, neither matches the tool's regex for "the real key"
-  // Lua runtime recovers original key = masked[i] XOR kmask[i]
+  // Lua runtime recovers original key = (masked[i] - kmask[i]) mod 256
   const kMasked = keys.map(k => {
     const mask = nextBytes(32);
     const masked = Buffer.allocUnsafe(32);
@@ -995,11 +995,11 @@ if type(${v.ls})~="function" then
 end
 if type(${v.ls})~="function" then return end
 local ${v.km0}={${kMasked[0].mask}}
-local ${v.k0}=(function() local t={${kMasked[0].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]+${v.km0}[i])%256 or 0 end return r end)()
+local ${v.k0}=(function() local t={${kMasked[0].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]-${v.km0}[i])%256 or 0 end return r end)()
 local ${v.km1}={${kMasked[1].mask}}
-local ${v.k1}=(function() local t={${kMasked[1].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]+${v.km1}[i])%256 or 0 end return r end)()
+local ${v.k1}=(function() local t={${kMasked[1].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]-${v.km1}[i])%256 or 0 end return r end)()
 local ${v.km2}={${kMasked[2].mask}}
-local ${v.k2}=(function() local t={${kMasked[2].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]+${v.km2}[i])%256 or 0 end return r end)()
+local ${v.k2}=(function() local t={${kMasked[2].masked}} local r={} for i=1,32 do r[i]=t[i]~=nil and (t[i]-${v.km2}[i])%256 or 0 end return r end)()
 local ${v.s0}=${seedExprs[0]}
 local ${v.s1}=${seedExprs[1]}
 local ${v.s2}=${seedExprs[2]}
@@ -1135,7 +1135,7 @@ while ${v.pc}<=${v.n} do
   elseif op==${OP.LOAD} then
     if type(${v.ls})~="function" then return end
     local fn,err=${v.ls}(${v.st}[1])
-    if not fn then return end
+    if not fn then error("[Kyperum] inner compile failed: "..tostring(err),0) end
     ${v.st}[1]=fn
   elseif op==${OP.CALL} then
     local fn=${v.st}[1]
