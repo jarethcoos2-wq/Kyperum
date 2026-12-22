@@ -660,7 +660,7 @@ const createExtras = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
     readKeys, writeKeys, readConfig,
-    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, findPanelForScriptInGuild,
+    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
     generateKey, parseDuration, formatDuration, describeAxiosError
   } = ctx;
 
@@ -735,7 +735,7 @@ const createExtras = function createExtras(ctx) {
     }
 
     // Script MUST have a panel set up
-    const panelInfo = findPanelForScriptInGuild(interaction.guildId, scriptId);
+    const panelInfo = findPanelForScript(scriptId);
     if (!panelInfo || !panelInfo.channelId) {
       return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/panel\` for this script first before whitelisting.`;
     }
@@ -771,7 +771,7 @@ const createExtras = function createExtras(ctx) {
 
       keys.push({
         key: generateKey(), hwid: null,
-        userId: String(targetId), username, scriptId, guildId: String(interaction.guildId), source: "whitelist",
+        userId: String(targetId), username, scriptId,
         redeemedAt: new Date().toISOString(), expiry,
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
@@ -805,7 +805,7 @@ const createExtras = function createExtras(ctx) {
       if (hasActive(member.id)) { skipped++; continue; }
       keys.push({
         key: generateKey(), hwid: null,
-        userId: String(member.id), username: member.user.username, scriptId, guildId: String(interaction.guildId), source: "whitelist",
+        userId: String(member.id), username: member.user.username, scriptId,
         redeemedAt: new Date().toISOString(), expiry,
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
@@ -907,12 +907,12 @@ const createExtras = function createExtras(ctx) {
 
         // Only scripts owned by user that already have a panel
         let candidates = await getScriptsByOwner(interaction.user.id);
-        candidates = candidates.filter(s => findPanelForScriptInGuild(interaction.guildId, s.id));
+        candidates = candidates.filter(s => scriptHasPanel(s.id));
 
         if (candidates.length === 0) {
           // Maybe staff using panel on this server only
           const panel = getGuildPanelScript(interaction.guildId);
-          if (panel?.scriptId && findPanelForScriptInGuild(interaction.guildId, panel.scriptId)) {
+          if (panel && panel.scriptId && scriptHasPanel(panel.scriptId)) {
             const info = await fetchScriptById(panel.scriptId);
             if (info) candidates = [info];
           }
@@ -960,10 +960,10 @@ const createExtras = function createExtras(ctx) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
 
         const targetUser = interaction.options.getUser("user", true);
-        let candidates = (await getScriptsByOwner(interaction.user.id)).filter(s => findPanelForScriptInGuild(interaction.guildId, s.id));
+        let candidates = (await getScriptsByOwner(interaction.user.id)).filter(s => scriptHasPanel(s.id));
         if (candidates.length === 0) {
           const panel = getGuildPanelScript(interaction.guildId);
-          if (panel?.scriptId && findPanelForScriptInGuild(interaction.guildId, panel.scriptId)) {
+          if (panel?.scriptId && scriptHasPanel(panel.scriptId)) {
             const info = await fetchScriptById(panel.scriptId);
             if (info) candidates = [info];
           }
@@ -1001,10 +1001,10 @@ const createExtras = function createExtras(ctx) {
           return true;
         }
         const scriptId = interaction.values[0];
-        let allowedScripts = (await getScriptsByOwner(invokerId)).filter(s => findPanelForScriptInGuild(interaction.guildId, s.id));
+        let allowedScripts = (await getScriptsByOwner(invokerId)).filter(s => scriptHasPanel(s.id));
         if (allowedScripts.length === 0) {
           const panel = getGuildPanelScript(interaction.guildId);
-          if (panel?.scriptId && findPanelForScriptInGuild(interaction.guildId, panel.scriptId)) {
+          if (panel?.scriptId && scriptHasPanel(panel.scriptId)) {
             const info = await fetchScriptById(panel.scriptId);
             if (info) allowedScripts = [info];
           }
@@ -1017,8 +1017,7 @@ const createExtras = function createExtras(ctx) {
 
         const keys = readKeys();
         const remainingKeys = keys.filter(k =>
-          !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId)
-            && String(k.guildId || "") === String(interaction.guildId))
+          !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId))
         );
         const removed = keys.length - remainingKeys.length;
         if (removed > 0) writeKeys(remainingKeys);
@@ -1052,7 +1051,7 @@ const createExtras = function createExtras(ctx) {
         const days = parseInt(daysStr, 10);
         const scriptId = interaction.values[0];
 
-        if (!findPanelForScriptInGuild(interaction.guildId, scriptId)) {
+        if (!scriptHasPanel(scriptId)) {
           await interaction.editReply({
             content: "❌ That script has no panel. Run `/panel` for it first.",
             components: []
@@ -1090,7 +1089,7 @@ const createExtras = function createExtras(ctx) {
 const extras = createExtras({
   CONFIG, OWNER_ID, internalHeaders,
   readKeys, writeKeys, readConfig,
-  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, findPanelForScriptInGuild,
+  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
 
@@ -1302,13 +1301,11 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   savePanel(guildId, scriptId, channel.id, ownerId);
 }
 
-async function restrictedAccessReply(interaction, ownerId, expired = false, foreignGuildKey = false) {
+async function restrictedAccessReply(interaction, ownerId, expired = false) {
   const panelTitle = interaction.message?.embeds?.[0]?.title || interaction.guild?.name || "Kyperum Panel";
   const title = `Restricted access · ${panelTitle}`.slice(0, 256);
   const description = [
-    foreignGuildKey
-      ? "🔑 **This key belongs to a different Discord server.** Use the panel where the key was generated."
-      : expired ? "🔑 **Your key has expired.** Redeem a valid key below." : "🔑 **You have a key?** Redeem it using the button below.",
+    expired ? "🔑 **Your key has expired.** Redeem a valid key below." : "🔑 **You have a key?** Redeem it using the button below.",
     "📋 **You are on the whitelist?** Use **Get Script** in this panel to receive your loader.",
     `❓ **No access?** Ask the creator <@${String(ownerId || "")}>.`,
   ].join("\n\n");
@@ -1453,7 +1450,6 @@ async function runDropKeyCountdown(channel, script, ownerId, durationMs, panelIn
       userId: null,
       username: null,
       scriptId: String(script.id),
-      guildId: String(panelInfo.guildId),
       redeemedAt: null,
       expiry,
       createdAt,
@@ -1504,7 +1500,7 @@ async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) 
     .setFooter({ text: `Kyperum • ${script.name}` });
   applyGuildAppearance(embed, channel.guildId);
   const message = await channel.send({ embeds: [embed] });
-  const game = { messageId: message.id, channelId: channel.id, panelChannelId: String(panelInfo.channelId), guildId: String(panelInfo.guildId), scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
+  const game = { messageId: message.id, channelId: channel.id, panelChannelId: String(panelInfo.channelId), scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
   cookieGames.set(message.id, game);
 
   let remaining = 10;
@@ -1551,7 +1547,6 @@ async function handleCookieGameClick(interaction) {
       userId: String(interaction.user.id),
       username: String(interaction.user.username || "Unknown"),
       scriptId: String(game.scriptId),
-      guildId: String(game.guildId),
       redeemedAt: createdAt,
       expiry,
       createdAt,
@@ -1705,7 +1700,7 @@ async function handleInteraction(interaction) {
           }
 
           if (isFreeMode) {
-            const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua?guildId=${interaction.guildId}"))()`;
+            const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
             return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
           }
 
@@ -1713,21 +1708,15 @@ async function handleInteraction(interaction) {
           const matchingKeys = keys.filter(k =>
             String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId)
           );
-          const currentGuildKeys = matchingKeys.filter(k => !k.guildId || String(k.guildId) === String(interaction.guildId));
-          const foreignGuildKey = matchingKeys.some(k => k.guildId && String(k.guildId) !== String(interaction.guildId));
           const now = Date.now();
-          const activeKeys = currentGuildKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
+          const activeKeys = matchingKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
           const validKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
 
           if (!validKey) {
-            return restrictedAccessReply(interaction, parts[1], currentGuildKeys.length > 0, foreignGuildKey);
+            return restrictedAccessReply(interaction, parts[1], matchingKeys.length > 0);
           }
 
-          if (!validKey.guildId) {
-            validKey.guildId = String(interaction.guildId);
-            writeKeys(keys);
-          }
-          const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua?guildId=${interaction.guildId}"))()`;
+          const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
           return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
@@ -1740,10 +1729,10 @@ async function handleInteraction(interaction) {
         try {
           const token = customId.slice("cookie_get_script:".length);
           const access = await axios.get(`${CONFIG.apiBase}/api/cookiegame/access`, {
-            params: { token, userId: interaction.user.id, guildId: interaction.guildId }, headers: internalHeaders, timeout: 8000
+            params: { token, userId: interaction.user.id }, headers: internalHeaders, timeout: 8000
           });
           if (!access.data?.valid) return interaction.editReply({ content: "❌ Tu acceso Cookie Game expiró o no es válido." }).catch(() => {});
-          const loaderUrl = `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?cookie=${encodeURIComponent(token)}&guildId=${interaction.guildId}`;
+          const loaderUrl = `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?cookie=${encodeURIComponent(token)}`;
           return interaction.editReply({ content: `📜 **Get Script**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
         } catch (err) {
           console.error(`❌ cookie_get_script failed: ${describeAxiosError(err)}`);
@@ -1756,7 +1745,7 @@ async function handleInteraction(interaction) {
         try {
           const token = customId.slice("cookie_get_stats:".length);
           const access = await axios.get(`${CONFIG.apiBase}/api/cookiegame/access`, {
-            params: { token, userId: interaction.user.id, guildId: interaction.guildId }, headers: internalHeaders, timeout: 8000
+            params: { token, userId: interaction.user.id }, headers: internalHeaders, timeout: 8000
           });
           if (!access.data?.valid) return interaction.editReply({ content: "❌ Tu acceso Cookie Game expiró o no es válido." }).catch(() => {});
           const expiry = access.data.expiry ? new Date(access.data.expiry).toLocaleString() : "Permanente";
@@ -1793,9 +1782,7 @@ async function handleInteraction(interaction) {
           const keys = readKeys();
           const now = Date.now();
           const userKeys = keys.filter(k =>
-            String(k.userId) === String(interaction.user.id)
-            && String(k.guildId || "") === String(interaction.guildId)
-            && (!k.expiry || new Date(k.expiry).getTime() >= now)
+            String(k.userId) === String(interaction.user.id) && (!k.expiry || new Date(k.expiry).getTime() >= now)
           );
           if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have a key!" }).catch(() => {});
 
@@ -1822,7 +1809,7 @@ async function handleInteraction(interaction) {
           }
 
           const result = await axios.post(`${CONFIG.apiBase}/api/hwid/reset-self`,
-            { userId: interaction.user.id, scriptId, guildId: interaction.guildId },
+            { userId: interaction.user.id, scriptId },
             { headers: internalHeaders, timeout: 8000 }
           );
 
@@ -1852,8 +1839,7 @@ async function handleInteraction(interaction) {
         try {
           const scriptId = customId.includes(":") ? customId.split(":")[1] : null;
           const keys = readKeys();
-          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id)
-            && String(k.guildId || "") === String(interaction.guildId));
+          const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id));
           if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have any active key!" }).catch(() => {});
 
           const relevantKeys = scriptId ? userKeys.filter(k => k.scriptId === scriptId) : userKeys;
@@ -2214,7 +2200,6 @@ async function handleInteraction(interaction) {
             const key = generateKey();
             keys.push({
               key, hwid: null, userId: null, username: null, scriptId,
-              guildId: String(interaction.guildId),
               redeemedAt: null, expiry,
               createdAt: new Date().toISOString(), createdBy: adminId
             });
@@ -2928,7 +2913,7 @@ async function handleInteraction(interaction) {
             const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
             for (let i = 0; i < amount; i++) {
               const key = generateKey();
-              keys.push({ key, hwid: null, userId: null, username: null, scriptId, guildId: String(interaction.guildId), redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
+              keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
               generated.push(key);
             }
             writeKeys(keys);

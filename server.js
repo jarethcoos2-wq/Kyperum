@@ -1335,7 +1335,7 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
  * - Each part request re-reads source + scrambleSlice (any Railway replica works)
  * - Small chunks + retries + multi transport
  */
-function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate, cookieToken = "", guildId = "") {
+function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate, cookieToken = "") {
   let payload = String(plain || "");
   // Deliver-time OBF expands size a lot and multiplies pack parts → more failure points.
   // Only OBF small scripts that still fit INLINE after expansion. Large scripts use
@@ -1359,7 +1359,6 @@ function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfus
   const keyLua = Array.from(key).join(",");
   const keyHex = key.toString("hex");
   const uk = String(userKey || "").toLowerCase().trim();
-  const guildParam = guildId ? `&guildId=${encodeURIComponent(String(guildId))}` : "";
   // If no key was passed in the URL, resolve script_key at runtime (getgenv / _G)
   const cookieModeFlag = Boolean(cookieToken);
   const useGlobalKey = !freeModeFlag && !cookieModeFlag && !uk;
@@ -1403,11 +1402,11 @@ uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
       : `local uk = ${JSON.stringify(uk)}`;
 
   const hwidBlock = freeModeFlag
-    ? `pcall(function() httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + guildParam + "&hwid=")} .. hwid) end)`
+    ? `pcall(function() httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&hwid=")} .. hwid) end)`
     : cookieModeFlag
       ? `do
   local ok,body = pcall(function()
-    return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&cookie=" + encodeURIComponent(cookieToken) + guildParam + "&hwid=")} .. hwid)
+    return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&cookie=" + encodeURIComponent(cookieToken) + "&hwid=")} .. hwid)
   end)
   if not ok or type(body) ~= "string" or body == "" then if lp then lp:Kick("[Kyperum] Cookie Access Check Failed") end return end
   local data = nil
@@ -1416,7 +1415,7 @@ uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
 end`
     : `do
   local ok,body = pcall(function()
-    return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify(guildParam + "&hwid=")} .. hwid)
+    return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify("&hwid=")} .. hwid)
   end)
   if not ok or type(body) ~= "string" or body == "" then
     if lp then lp:Kick("[Kyperum] HWID Check Failed") end
@@ -1530,7 +1529,6 @@ run(decrypt(enc))
   const parts = Math.max(1, Math.ceil(plainLen / CHUNK));
   // Never embed user key in the static URL when resolving from global script_key
   const partBase = base + "/api/loader/" + scriptId + ".lua?pack=1&seed=" + seed + "&kh=" + keyHex + "&psz=" + CHUNK
-    + guildParam
     + (cookieModeFlag ? "&cookie=" + encodeURIComponent(cookieToken) : (freeModeFlag || useGlobalKey ? "" : "&key=" + encodeURIComponent(uk)));
 
   return `-- Kyperum secure loader v5-pack
@@ -2954,16 +2952,15 @@ app.post("/api/cooldown/set", requireInternalSecret, (req, res) => {
 });
 
 app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
-  const { userId, scriptId, guildId } = req.body;
-  if (!userId || !scriptId || !guildId) return res.status(400).json({ error: "userId, scriptId and guildId required" });
+  const { userId, scriptId } = req.body;
+  if (!userId || !scriptId) return res.status(400).json({ error: "userId and scriptId required" });
 
   const cooldowns = readCooldowns();
   const entry = cooldowns[scriptId] || {};
   const cooldownMs = entry.cooldownMs || 24 * 60 * 60 * 1000;
 
   const keys = readKeys();
-  const matchingKeys = keys.filter(k => String(k.userId) === String(userId)
-    && String(k.scriptId) === String(scriptId) && String(k.guildId || "") === String(guildId));
+  const matchingKeys = keys.filter(k => String(k.userId) === String(userId) && String(k.scriptId) === String(scriptId));
   const now = Date.now();
   const activeKeys = matchingKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
   const userKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
@@ -2991,14 +2988,14 @@ app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
 
 app.get("/api/hwid/check", (req, res) => {
   const { scriptId, key, hwid, cookie } = req.query;
-  const guildId = String(req.query.guildId || "");
 
   if (!scriptId || !hwid) {
     return res.type("application/json").json({ valid: false, reason: "Missing params" });
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = !!(guildId && botConfig[guildId]?.freeMode?.[scriptId] === true);
+  const isFreeMode = !!(botConfig[req.query.guildId]?.freeMode?.[scriptId]) ||
+    Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
 
   if (isFreeMode) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: null, username: null });
@@ -3006,9 +3003,7 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   const cookieEntry = cookie ? readBotConfig().cookieAccess?.[String(cookie)] : null;
-  if (cookieEntry && String(cookieEntry.scriptId) === String(scriptId)
-    && (!cookieEntry.guildId || (guildId && String(cookieEntry.guildId) === guildId))
-    && (!cookieEntry.expiry || new Date(cookieEntry.expiry) >= new Date())) {
+  if (cookieEntry && String(cookieEntry.scriptId) === String(scriptId) && (!cookieEntry.expiry || new Date(cookieEntry.expiry) >= new Date())) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: cookieEntry.userId, username: cookieEntry.username });
     return res.json({ valid: true, cookieAccess: true });
   }
@@ -3023,13 +3018,6 @@ app.get("/api/hwid/check", (req, res) => {
   if (!keyData) {
     console.warn(`[hwid/check] Invalid Key scriptId=${scriptId} key=${normalizeKey(key).slice(0, 8)}... totalKeys=${keys.length}`);
     return res.json({ valid: false, reason: "Invalid Key" });
-  }
-  if (keyData.guildId && (!guildId || String(keyData.guildId) !== guildId)) {
-    return res.json({ valid: false, reason: "Key belongs to another Discord server" });
-  }
-  if (!keyData.guildId && guildId) {
-    keyData.guildId = guildId;
-    writeKeys(keys);
   }
   if (keyData.expiry && new Date(keyData.expiry) < new Date()) {
     return res.json({ valid: false, reason: "Key Expired" });
@@ -3148,7 +3136,7 @@ app.delete("/api/webhook/delete", requireInternalSecret, (req, res) => {
 });
 
 app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
-  const { scriptId, userId, username, guildId } = req.body || {};
+  const { scriptId, userId, username } = req.body || {};
   const durationMs = req.body?.durationMs == null ? null : Number(req.body.durationMs);
   if (!scriptId || !userId) return res.status(400).json({ error: "scriptId and userId required" });
   if (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 1)) return res.status(400).json({ error: "durationMs must be positive or null" });
@@ -3157,7 +3145,7 @@ app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
   const token = crypto.randomBytes(32).toString("hex");
   const botConfig = readBotConfig();
   if (!botConfig.cookieAccess) botConfig.cookieAccess = {};
-  botConfig.cookieAccess[token] = { scriptId: String(scriptId), guildId: guildId ? String(guildId) : null, userId: String(userId), username: String(username || "Unknown"), expiry: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString(), createdAt: new Date().toISOString() };
+  botConfig.cookieAccess[token] = { scriptId: String(scriptId), userId: String(userId), username: String(username || "Unknown"), expiry: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString(), createdAt: new Date().toISOString() };
   await writeBotConfig(botConfig);
   res.json({ success: true, token });
 });
@@ -3165,10 +3153,8 @@ app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
 app.get("/api/cookiegame/access", requireInternalSecret, (req, res) => {
   const token = String(req.query.token || "");
   const userId = String(req.query.userId || "");
-  const guildId = String(req.query.guildId || "");
   const entry = readBotConfig().cookieAccess?.[token];
   if (!entry || String(entry.userId) !== userId) return res.json({ valid: false });
-  if (entry.guildId && (!guildId || String(entry.guildId) !== guildId)) return res.json({ valid: false });
   if (entry.expiry && new Date(entry.expiry) <= new Date()) return res.json({ valid: false });
   const script = readDB().find(s => String(s.id) === String(entry.scriptId));
   if (!script) return res.json({ valid: false });
@@ -3199,8 +3185,7 @@ app.get("/api/loader/:id.lua", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const requestedGuildId = String(req.query.guildId || "");
-  const isFreeMode = !!(requestedGuildId && botConfig[requestedGuildId]?.freeMode?.[scriptId] === true);
+  const isFreeMode = Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
   const base = getBaseUrl(req);
 
   function kickPlayer(reason) {
@@ -3241,7 +3226,6 @@ return`;
     if (!token) return null;
     const entry = readBotConfig().cookieAccess?.[token];
     if (!entry || String(entry.scriptId) !== String(scriptId)) return null;
-    if (entry.guildId && String(entry.guildId) !== requestedGuildId) return null;
     if (entry.expiry && new Date(entry.expiry) < new Date()) return null;
     return entry;
   }
@@ -3258,13 +3242,6 @@ return`;
     if (!keyData) {
       console.warn(`[loader] Invalid Key scriptId=${scriptId} key=${normalizeKey(providedKey).slice(0, 8)}... totalKeys=${allKeys.length}`);
       return { ok: false, reason: "Invalid Key" };
-    }
-    if (keyData.guildId && (!requestedGuildId || String(keyData.guildId) !== requestedGuildId)) {
-      return { ok: false, reason: "Key belongs to another Discord server" };
-    }
-    if (!keyData.guildId && requestedGuildId) {
-      keyData.guildId = requestedGuildId;
-      writeKeys(allKeys);
     }
     if (keyData.expiry && new Date(keyData.expiry) < new Date()) return { ok: false, reason: "Key Expired" };
     return { ok: true, keyData };
@@ -3439,7 +3416,7 @@ ${sourceCode}`;
     try {
       const doObf = script.obfuscated === true;
       // Empty providedKey → loader reads global script_key (preferred public format)
-      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf, cookieAccess ? cookieToken : "", requestedGuildId);
+      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf, cookieAccess ? cookieToken : "");
       return sendLua(boot);
     } catch (e) {
       console.error("buildSecureLoader failed:", e);
