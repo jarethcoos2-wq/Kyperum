@@ -1277,12 +1277,16 @@ function attachClientHandlers(client, botConfig) {
 
 // ==================== PANEL EMBED ====================
 async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId) {
+  const appearance = readConfig()[String(guildId)]?.appearance || {};
   const embed = new EmbedBuilder()
     .setTitle(title)
     .setDescription(description)
     .setColor(0x2ECC71)
     .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
     .setTimestamp();
+  const panelColorOwnerId = String(appearance.panelColorOwnerId || "");
+  const panelColor = Number(appearance.panelColor);
+  if (panelColorOwnerId && isPremiumLocal(panelColorOwnerId) && Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) embed.setColor(panelColor);
   applyGuildAppearance(embed, guildId);
 
   const row1 = new ActionRowBuilder().addComponents(

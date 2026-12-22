@@ -2554,6 +2554,17 @@ app.get("/api/appearance/guilds", requireAuth, async (req, res) => {
   })));
 });
 
+app.get("/api/appearance/image/:guildId", (req, res) => {
+  const guildId = String(req.params.guildId || "");
+  if (!/^\d{17,20}$/.test(guildId)) return res.status(404).end();
+  const appearance = readBotConfig()[guildId]?.appearance || {};
+  if (!appearance.avatarImageBase64 || !appearance.avatarImageMime) return res.status(404).end();
+  res.setHeader("Content-Type", appearance.avatarImageMime);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  return res.send(Buffer.from(appearance.avatarImageBase64, "base64"));
+});
+
 app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
   const guildId = String(req.params.guildId || "");
   if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server ID." });
@@ -2564,12 +2575,15 @@ app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
   const cfg = readBotConfig()[String(guild.id)] || {};
   const saved = cfg.appearance && typeof cfg.appearance === "object" ? cfg.appearance : {};
   const ultra = isUltra(req.session.user.id);
+  const premium = isPremium(req.session.user.id);
   res.json({
     ultra,
+    premium,
     settings: {
       name: String(saved.name || "Kyperum"),
       avatarUrl: String(saved.avatarUrl || ""),
       description: ultra ? String(saved.description || "") : "",
+      panelColor: premium && Number.isInteger(Number(saved.panelColor)) ? `#${Number(saved.panelColor).toString(16).padStart(6, "0")}` : "",
     },
   });
 });
@@ -2582,6 +2596,9 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   const guild = guilds.find(item => String(item.id) === guildId);
   if (!guild) return res.status(403).json({ error: "You must manage this server and Kyperum must be installed there." });
 
+  const all = readBotConfig();
+  const guildConfig = all[guildId] && typeof all[guildId] === "object" ? all[guildId] : {};
+  const previous = guildConfig.appearance && typeof guildConfig.appearance === "object" ? guildConfig.appearance : {};
   const name = String(req.body?.name || "").trim();
   const avatarUrl = String(req.body?.avatarUrl || "").trim();
   if (!name || name.length > 80) return res.status(400).json({ error: "Name must contain 1–80 characters." });
@@ -2596,21 +2613,58 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   }
 
   const ultra = isUltra(req.session.user.id);
+  const premium = isPremium(req.session.user.id);
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "description") && !ultra) {
     return res.status(403).json({ error: "A Premium Plus plan is required to change the server description." });
   }
   const description = String(req.body?.description || "").trim();
   if (ultra && description.length > 500) return res.status(400).json({ error: "Description must be 500 characters or fewer." });
 
-  const all = readBotConfig();
-  const guildConfig = all[guildId] && typeof all[guildId] === "object" ? all[guildId] : {};
-  const previous = guildConfig.appearance && typeof guildConfig.appearance === "object" ? guildConfig.appearance : {};
+  let panelColor = Number(previous.panelColor);
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, "panelColor")) {
+    if (!premium) return res.status(403).json({ error: "Premium or Premium Plus is required to customize the panel embed color." });
+    const rawColor = String(req.body.panelColor || "").replace(/^#/, "");
+    if (!/^[a-f0-9]{6}$/i.test(rawColor)) return res.status(400).json({ error: "Choose a valid six-digit hex color." });
+    panelColor = parseInt(rawColor, 16);
+  }
+
+  let uploadedImage = null;
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, "avatarImage")) {
+    const dataUrl = String(req.body.avatarImage || "");
+    const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+=*)$/);
+    if (!match) return res.status(400).json({ error: "Upload a PNG, JPG, WebP, or GIF image." });
+    const imageBuffer = Buffer.from(match[2], "base64");
+    if (imageBuffer.length > 1024 * 1024) return res.status(413).json({ error: "Profile images must be 1 MiB or smaller." });
+    const signatureOk = match[1] === "image/png" ? imageBuffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
+      : match[1] === "image/jpeg" ? imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 && imageBuffer[2] === 0xff
+      : match[1] === "image/webp" ? imageBuffer.toString("ascii", 0, 4) === "RIFF" && imageBuffer.toString("ascii", 8, 12) === "WEBP"
+      : imageBuffer.toString("ascii", 0, 4) === "GIF8";
+    if (!signatureOk) return res.status(400).json({ error: "Image content does not match its file type." });
+    uploadedImage = { mime: match[1], base64: imageBuffer.toString("base64") };
+  }
+
   const appearance = {
     name,
-    avatarUrl,
+    avatarUrl: uploadedImage ? `${getBaseUrl(req)}/api/appearance/image/${guildId}?v=${Date.now()}` : avatarUrl,
     updatedAt: new Date().toISOString(),
     updatedBy: String(req.session.user.id),
   };
+  if (uploadedImage) {
+    appearance.avatarImageMime = uploadedImage.mime;
+    appearance.avatarImageBase64 = uploadedImage.base64;
+  } else if (avatarUrl && avatarUrl === previous.avatarUrl && previous.avatarImageBase64) {
+    appearance.avatarImageMime = previous.avatarImageMime;
+    appearance.avatarImageBase64 = previous.avatarImageBase64;
+  }
+  if (premium) {
+    if (Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) {
+      appearance.panelColor = panelColor;
+      appearance.panelColorOwnerId = String(req.session.user.id);
+    }
+  } else {
+    appearance.panelColor = previous.panelColor;
+    appearance.panelColorOwnerId = previous.panelColorOwnerId || null;
+  }
   if (ultra) {
     appearance.description = description;
     appearance.descriptionOwnerId = description ? String(req.session.user.id) : null;
@@ -2620,7 +2674,7 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   }
   all[guildId] = { ...guildConfig, appearance };
   await writeBotConfig(all);
-  res.json({ success: true, settings: { name, avatarUrl, description: ultra ? description : "" }, ultra });
+  res.json({ success: true, settings: { name, avatarUrl: appearance.avatarUrl, description: ultra ? description : "", panelColor: premium && Number.isInteger(appearance.panelColor) ? `#${appearance.panelColor.toString(16).padStart(6, "0")}` : "" }, ultra, premium });
 });
 
 // ==================== API SCRIPTS ====================
@@ -2674,6 +2728,7 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
     enabled: script.enabled,
     obfuscated: !!script.obfuscated,
     obfMode: normalizeObfMode(script.obfMode),
+    hasWebhook: !!readBotConfig().webhooks?.[script.id],
     source,
   });
 });
@@ -2749,6 +2804,8 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (wantObf && Buffer.byteLength(source, "utf8") > MAX_DELIVER_OBF_BYTES) {
     return res.status(413).json({ error: "Delivery-time OBF supports source files up to 700 KB. Disable OBF to upload a larger script." });
   }
+  const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
+  if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
   const userId = String(req.session.user.id);
   const db = readDB();
@@ -2785,6 +2842,11 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   db.push(script);
   writeDB(db);
   await saveScriptSource(id, protectedPayload);
+  if (webhookUrl) {
+    const config = readBotConfig();
+    config.webhooks = { ...(config.webhooks || {}), [id]: webhookUrl };
+    await writeBotConfig(config);
+  }
 
   console.log(`✅ Script created: "${script.name}" (${script.id}) by ${script.ownerId}`);
 
@@ -2809,6 +2871,14 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   const obfSource = typeof source === "string" ? source : readScriptSource(script);
   if (nextObfuscated && obfSource != null && Buffer.byteLength(obfSource, "utf8") > MAX_DELIVER_OBF_BYTES) {
     return res.status(413).json({ error: "Delivery-time OBF supports source files up to 700 KB. Disable OBF to save a larger script." });
+  }
+  const webhookAction = String(req.body.webhookAction || "keep");
+  let nextWebhook = "";
+  if (webhookAction === "set") {
+    nextWebhook = normalizeDiscordWebhookUrl(req.body.webhookUrl);
+    if (!nextWebhook) return res.status(400).json({ error: "Enter a valid Discord webhook URL." });
+  } else if (webhookAction !== "keep" && webhookAction !== "clear") {
+    return res.status(400).json({ error: "Invalid webhook update action." });
   }
 
   if (name !== undefined) {
@@ -2836,6 +2906,14 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   }
   if (req.body.obfMode !== undefined) script.obfMode = normalizeObfMode(req.body.obfMode);
 
+  if (webhookAction !== "keep") {
+    const config = readBotConfig();
+    config.webhooks = { ...(config.webhooks || {}) };
+    if (webhookAction === "set") config.webhooks[script.id] = nextWebhook;
+    else delete config.webhooks[script.id];
+    await writeBotConfig(config);
+  }
+
   script.updatedAt = new Date().toISOString();
   writeDB(db);
 
@@ -2862,6 +2940,7 @@ function clearScriptReferences(scriptId) {
   let panelsCleared = 0;
   let changed = false;
   const sid = String(scriptId);
+  if (cfg.webhooks && Object.prototype.hasOwnProperty.call(cfg.webhooks, sid)) { delete cfg.webhooks[sid]; changed = true; }
   for (const guildId of Object.keys(cfg)) {
     const g = cfg[guildId];
     if (!g || typeof g !== "object") continue;
@@ -3278,19 +3357,19 @@ async function triggerExecutionLogAsync({ scriptId, key, hwid, userId, username 
     const botConfig = readBotConfig();
     const logTarget = botConfig.logChannels?.[scriptId];
     const channelId = typeof logTarget === "string" ? logTarget : logTarget?.channelId;
-    if (!channelId) return;
+    const webhookUrl = normalizeDiscordWebhookUrl(botConfig.webhooks?.[scriptId]) || null;
+    if (!channelId && !webhookUrl) return;
 
     const db = readDB();
     const script = db.find(s => s.id === scriptId);
     const scriptName = script ? script.name : scriptId;
     const userField = userId ? `<@${userId}>` : (username || "Unknown");
     const botToken = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
+    if (channelId && !botToken) {
       console.error("❌ Cannot send execution log: BOT_TOKEN is not configured on the API service");
-      return;
     }
 
-    await axios.post(`https://discord.com/api/v10/channels/${channelId}/messages`, {
+    const payload = {
       embeds: [{
         title: "K Script Executed",
         color: 0xFFD700,
@@ -3303,10 +3382,26 @@ async function triggerExecutionLogAsync({ scriptId, key, hwid, userId, username 
         timestamp: new Date().toISOString(),
         footer: { text: "Kyperum K" },
       }]
-    }, { headers: { Authorization: `Bot ${botToken}` }, timeout: 5000 });
+    };
+    const sends = [];
+    if (channelId && botToken) sends.push(axios.post(`https://discord.com/api/v10/channels/${channelId}/messages`, payload, { headers: { Authorization: `Bot ${botToken}` }, timeout: 5000 }));
+    if (webhookUrl) sends.push(axios.post(webhookUrl, payload, { timeout: 5000, maxRedirects: 0 }));
+    const results = await Promise.allSettled(sends);
+    for (const result of results) if (result.status === "rejected") console.error(`❌ Execution log destination error (script: ${scriptId}): ${result.reason?.message || result.reason}`);
   } catch (err) {
     console.error(`❌ Execution log error (script: ${scriptId}): ${err.message}`);
   }
+}
+
+function normalizeDiscordWebhookUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || !["discord.com", "discordapp.com"].includes(url.hostname.toLowerCase())) return null;
+    if (!/^\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]{20,}$/.test(url.pathname)) return null;
+    return url.toString();
+  } catch { return null; }
 }
 
 app.post("/api/logchannel/set", requireInternalSecret, async (req, res) => {
@@ -3983,6 +4078,7 @@ app.get("/api/public/statistics", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-22", title: "Webhooks de ejecución y apariencia personalizada", text: "Al crear un script puedes configurar una webhook opcional para recibir el mismo embed de ejecución que /logs, y editarla o quitarla después. Bot Appearance ahora permite subir un icono y elegir el color del embed del panel de funciones para cuentas Premium y Premium Plus." },
     { date: "2026-12-22", title: "OBF de entrega ampliado y configurable", text: "Los scripts pueden recibir OBF de entrega hasta 700 KiB (716.800 bytes). Al crear o editar un script ahora puedes elegir Kyperum Obf (recomendado), Light o Luau / Lua 5.1; el loader mantiene la salida correcta al descargar por partes." },
     { date: "2026-12-22", title: "Planes y verificación de cuentas", text: "Se actualizaron los límites de scripts, paneles y OBF para Free, Premium y Plus. Las cuentas nuevas deben verificarse una vez; las personas que ya verificaron su cuenta no tienen que repetir el paso al volver." },
     { date: "2026-12-22", title: "Nuevas páginas públicas", text: "Se añadieron apartados separados de Changelog y Statistics, con un historial de parches y contadores en vivo del bot y del loader." },
@@ -4378,6 +4474,7 @@ app.post("/api/obf", requireAuth, (req, res) => {
 
 app.get("/appearance", requireAuth, (req, res) => {
   const ultra = isUltra(req.session.user.id);
+  const premium = isPremium(req.session.user.id);
   const body = `
 <main class="wrap" style="padding-bottom:40px">
   <div class="page-head" style="padding-bottom:12px">
@@ -4400,7 +4497,11 @@ app.get("/appearance", requireAuth, (req, res) => {
         <input id="appearanceName" maxlength="80" placeholder="Kyperum" disabled>
         <label for="appearanceAvatar"><b>URL de imagen de perfil</b> <span class="badge free">Gratis + Premium</span></label>
         <input id="appearanceAvatar" type="url" maxlength="1000" placeholder="https://…" disabled>
-        <p style="margin:0;color:var(--mute);font-size:12px">Usa una imagen pública con HTTPS. Aparecerá como icono del autor en los embeds; no cambia el perfil global del bot.</p>
+        <label for="appearanceImage"><b>O sube una imagen</b> <span style="color:var(--mute);font-size:12px">PNG, JPG, WebP o GIF · máximo 1 MiB</span></label>
+        <input id="appearanceImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled>
+        <p style="margin:0;color:var(--mute);font-size:12px">La imagen aparecerá como icono del autor en los embeds; no cambia el perfil global del bot.</p>
+        <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
+        <div style="display:flex;gap:12px;align-items:center"><input id="appearancePanelColor" type="color" value="#2ecc71" style="width:62px;height:46px;padding:4px" ${premium ? "" : "disabled"}><span id="appearancePanelColorHint" style="color:var(--mute);font-size:12px">${premium ? "El color se aplicará al crear el próximo panel." : "Se requiere Premium o Premium Plus para cambiar este color."}</span></div>
         <label for="appearanceDescription"><b>Descripción del servidor</b> <span class="badge prem">Premium Plus</span></label>
         <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve para los embeds del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
         <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">${ultra ? "Disponible con Premium Plus." : "Se requiere Premium Plus para cambiar esta descripción."}</p>
@@ -4413,7 +4514,7 @@ app.get("/appearance", requireAuth, (req, res) => {
     <aside class="box" style="padding:24px">
       <h3>Vista previa del embed</h3>
       <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Así se verán los embeds de Kyperum en el servidor seleccionado.</p>
-      <div style="border-left:4px solid #39e879;background:#17151a;border-radius:8px;padding:16px;min-height:130px">
+      <div id="appearancePreviewCard" style="border-left:4px solid #39e879;background:#17151a;border-radius:8px;padding:16px;min-height:130px">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
           <div id="appearanceAvatarFallback" style="width:34px;height:34px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-weight:800;color:#101010">K</div>
           <img id="appearanceAvatarPreview" alt="Preview avatar" style="display:none;width:34px;height:34px;border-radius:50%;object-fit:cover">
@@ -4430,6 +4531,8 @@ app.get("/appearance", requireAuth, (req, res) => {
   const script = `
 var appearanceGuild=$('appearanceGuild');
 var appearanceUltra=${ultra ? "true" : "false"};
+var appearancePremium=${premium ? "true" : "false"};
+var appearanceImageData=null;
 var appearanceSelectionKey='kyperum-appearance-guild-'+${JSON.stringify(String(req.session.user.id))};
 var appearanceStatus=$('appearanceStatus');
 function appearanceMessage(text,type){appearanceStatus.textContent=text;appearanceStatus.className='alert '+(type==='err'?'':'gold');}
@@ -4442,6 +4545,7 @@ function updateAppearancePreview(){
   var description=appearanceUltra?$('appearanceDescription').value.trim():'';
   $('appearanceDescriptionPreview').textContent=description;
   $('appearanceDescriptionPreview').style.display=description?'block':'none';
+  $('appearancePreviewCard').style.borderLeftColor=appearancePremium?$('appearancePanelColor').value:'#39e879';
 }
 async function loadAppearanceGuilds(){
   try{
@@ -4459,9 +4563,11 @@ async function loadAppearanceGuilds(){
 async function loadAppearanceSettings(){
   var id=appearanceGuild.value,enabled=!!id;
   $('appearanceName').disabled=!enabled;$('appearanceAvatar').disabled=!enabled;
+  $('appearanceImage').disabled=!enabled;
+  $('appearancePanelColor').disabled=!enabled||!appearancePremium;
   $('appearanceDescription').disabled=!enabled||!appearanceUltra;
   $('appearanceSave').disabled=!enabled;
-  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';
+  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';appearanceImageData=null;$('appearanceImage').value='';
   if(!id){updateAppearancePreview();return;}
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(id)),d=await r.json();
@@ -4469,23 +4575,32 @@ async function loadAppearanceSettings(){
     $('appearanceName').value=d.settings.name||'Kyperum';
     $('appearanceAvatar').value=d.settings.avatarUrl||'';
     if(appearanceUltra)$('appearanceDescription').value=d.settings.description||'';
+    if(appearancePremium&&d.settings.panelColor)$('appearancePanelColor').value=d.settings.panelColor;
     updateAppearancePreview();
     appearanceMessage('Editando la identidad visual de '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
   }catch(e){appearanceMessage('No se pudo cargar la configuración de este servidor.','err');}
 }
 appearanceGuild.addEventListener('change',function(){try{if(appearanceGuild.value)sessionStorage.setItem(appearanceSelectionKey,appearanceGuild.value);else sessionStorage.removeItem(appearanceSelectionKey);}catch(e){}loadAppearanceSettings();});
 $('appearanceRefresh').addEventListener('click',loadAppearanceGuilds);
-['appearanceName','appearanceAvatar','appearanceDescription'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
+['appearanceName','appearanceAvatar','appearanceDescription','appearancePanelColor'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
+$('appearanceImage').addEventListener('change',function(){
+  var file=this.files&&this.files[0];appearanceImageData=null;if(!file){updateAppearancePreview();return;}
+  if(file.size>1024*1024){appearanceMessage('La imagen debe pesar 1 MiB o menos.','err');this.value='';return;}
+  var reader=new FileReader();reader.onload=function(){appearanceImageData=String(reader.result||'');$('appearanceAvatarPreview').src=appearanceImageData;$('appearanceAvatarPreview').style.display='block';$('appearanceAvatarFallback').style.display='none';};reader.onerror=function(){appearanceMessage('No se pudo leer la imagen.','err');};reader.readAsDataURL(file);
+});
 $('appearanceSave').addEventListener('click',async function(){
   if(!appearanceGuild.value)return;
   var payload={name:$('appearanceName').value.trim(),avatarUrl:$('appearanceAvatar').value.trim()};
   if(appearanceUltra)payload.description=$('appearanceDescription').value.trim();
+  if(appearancePremium)payload.panelColor=$('appearancePanelColor').value;
+  if(appearanceImageData)payload.avatarImage=appearanceImageData;
   $('appearanceSave').disabled=true;$('appearanceSave').textContent='Guardando…';
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(appearanceGuild.value),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();
     if(!r.ok){appearanceMessage(d.error||'No se pudo guardar la identidad visual.','err');return;}
     appearanceMessage('Identidad visual guardada. Kyperum la usará solo en los embeds de este servidor.','ok');
     toast('Identidad visual guardada','ok');
+    await loadAppearanceSettings();
   }catch(e){appearanceMessage('No se pudo guardar la identidad visual.','err');}
   finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Guardar identidad visual';}
 });
@@ -4581,6 +4696,9 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
       <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
     </label>
+    <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
+    <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
+    <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
     <label class="l" for="scriptObfMode">OBF mode</label>
     <select id="scriptObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
       <option value="kyperum" selected>Kyperum Obf — Recommended</option>
@@ -4609,6 +4727,15 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <span id="editFileName">No file selected</span>
     </div>
     <textarea id="editSource" placeholder="Paste your Lua source here"></textarea>
+    <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
+    <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
+      <input type="checkbox" id="editWebhookChange" style="width:18px;height:18px;accent-color:var(--gold)">
+      <span><b>Change or remove execution-log webhook</b></span>
+    </label>
+    <div id="editWebhookFields" style="display:none">
+      <label class="l" for="editWebhookUrl">New webhook URL (leave blank to remove)</label>
+      <input id="editWebhookUrl" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
+    </div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
       <input type="checkbox" id="editObf" style="width:18px;height:18px;accent-color:var(--gold)">
       <span><b>Obfuscate on deliver</b></span>
@@ -4657,6 +4784,7 @@ document.addEventListener('click',function(e){
 });
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
+  var webhookUrl=$('scriptWebhook').value.trim();
   var obfuscate=!!$('scriptObf')&&$('scriptObf').checked;
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
@@ -4664,7 +4792,7 @@ async function uploadScript(){
   try{
     if(obfuscate&&new TextEncoder().encode(source).length>700*1024){toast('Delivery OBF supports up to 700 KiB (716,800 bytes)','err');b.disabled=false;b.textContent='Protect and upload';return;}
     var obfMode=($('scriptObfMode')&&$('scriptObfMode').value)||'kyperum';
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:obfuscate,obfMode:obfMode})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:obfuscate,obfMode:obfMode,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -4684,6 +4812,8 @@ async function openEdit(id){
   $('editFileInput').value='';$('editFileName').textContent='No file selected';
   $('editName').value='Loading...';$('editSource').value='Loading...';
   if($('editObf')) $('editObf').checked=false;
+  $('editWebhookChange').checked=false;$('editWebhookFields').style.display='none';$('editWebhookUrl').value='';
+  $('editWebhookStatus').textContent='Loading webhook status…';
   if($('editObfNote')) $('editObfNote').style.display='none';
   $('editModal').classList.add('show');
   try{
@@ -4691,6 +4821,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;$('editSource').value=d.source||'';
     if($('editObf')) $('editObf').checked=!!d.obfuscated;
+    $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
     if($('editObfMode')) $('editObfMode').value=d.obfMode||'kyperum';
     if($('editObfNote')) $('editObfNote').style.display=d.obfuscated?'block':'none';
   }catch(e){toast('Failed to load script source','err');closeEdit();}
@@ -4705,6 +4836,7 @@ async function viewObfSource(){
   }catch(e){toast('Failed to load OBF preview','err');}
 }
 function closeEdit(){$('editModal').classList.remove('show');editingId=null;}
+ $('editWebhookChange').addEventListener('change',function(){$('editWebhookFields').style.display=this.checked?'block':'none';});
 async function saveEdit(){
   if(!editingId)return;
   var name=$('editName').value.trim(),source=$('editSource').value;
@@ -4714,7 +4846,9 @@ async function saveEdit(){
   var b=$('editSaveBtn');b.disabled=true;b.textContent='Saving...';
   try{
     var obfMode=($('editObfMode')&&$('editObfMode').value)||'kyperum';
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:(!!$('editObf')&&$('editObf').checked),obfMode:obfMode})});
+    var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
+    var webhookUrl=$('editWebhookUrl').value.trim();
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:(!!$('editObf')&&$('editObf').checked),obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
