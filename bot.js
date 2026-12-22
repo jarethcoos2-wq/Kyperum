@@ -20,6 +20,7 @@ const {
 const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
+const crypto = require("crypto");
 
 // ==================== SINGLE BOT CONFIG ====================
 // Kyperum intentionally runs one Discord bot instance only.
@@ -382,7 +383,7 @@ async function checkUserBlacklisted(interaction, scriptId = null) {
 // ==================== MISC HELPERS ====================
 function generateKey() {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  return Array.from({ length: 40 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+  return Array.from({ length: 24 }, () => chars[crypto.randomInt(chars.length)]).join("");
 }
 
 function hasPermission(member, guildId) {

@@ -124,8 +124,6 @@ const PANEL_LIMIT = { free: 5, premium: 15, ultra: 999999 };
 const OBF_LIMIT = { free: 10, premium: 20, ultra: 999999 };
 /** Max Lua source size in characters (~25MB). Keep under typical proxy/body limits. */
 const MAX_SOURCE_CHARS = 25 * 1024 * 1024;
-/** Maximum source size that can receive delivery-time OBF without risking huge executor payloads. */
-const MAX_DELIVER_OBF_BYTES = 700 * 1024;
 const OBF_USAGE_FILE = path.join(DATA_DIR, "obf_usage.json");
 const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const DISCOUNT_FILE = path.join(DATA_DIR, "discount.json");
@@ -748,16 +746,6 @@ function deriveScriptKey(scriptId) {
   return crypto.createHmac("sha256", String(API_SECRET || "kyperum")).update(String(scriptId)).digest();
 }
 
-/**
- * Deterministic seed for obfuscateLua(), derived from scriptId + API_SECRET.
- * Needed so large scripts delivered in multiple HTTP parts (pack mode) can be
- * re-obfuscated IDENTICALLY on each separate part request / Railway replica —
- * obfuscateLua is normally random per call, which breaks multi-part reassembly.
- */
-function deriveObfSeed(scriptId) {
-  return crypto.createHmac("sha256", String(API_SECRET || "kyperum")).update("obf:" + String(scriptId)).digest();
-}
-
 function xorScramble(buf, keyBuf) {
   const out = Buffer.allocUnsafe(buf.length);
   const kl = keyBuf.length;
@@ -811,10 +799,8 @@ function obfuscateLua(plainSource, seedBuf) {
   const src = String(plainSource || "");
   if (!src.trim()) return src;
 
-  // Deterministic byte stream when seedBuf is given (needed so multi-part
-  // pack delivery can regenerate IDENTICAL obfuscated bytes across separate
-  // HTTP requests / Railway replicas, with zero shared state). Falls back to
-  // real crypto.randomBytes for one-shot calls (standalone OBF tool, preview).
+  // An optional seed makes transformations deterministic for tests; normal
+  // standalone OBF calls use crypto.randomBytes for fresh output.
   let __seedCounter = 0;
   let __seedBuf = Buffer.alloc(0);
   let __seedPos = 0;
@@ -1455,17 +1441,9 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
  * - Each part request re-reads source + scrambleSlice (any Railway replica works)
  * - Small chunks + retries + multi transport
  */
-function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate, cookieToken = "", obfMode = "kyperum") {
-  let payload = String(plain || "");
-  // OBF is supported up to 700 KiB; never silently deliver plaintext when OBF is requested.
-  const plainBytes = Buffer.byteLength(payload, "utf8");
-  if (doObfuscate && plainBytes > MAX_DELIVER_OBF_BYTES) {
-    throw new Error("Delivery-time OBF source exceeds the 700 KiB limit.");
-  }
-  if (doObfuscate && plainBytes > 0) {
-    payload = obfuscateByMode(payload, normalizeObfMode(obfMode), deriveObfSeed(scriptId));
-  }
-
+function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieToken = "") {
+  const payload = String(plain || "");
+  // Delivery OBF is disabled to keep loader responses compact and compatible.
   const key = crypto.randomBytes(32);
   const seed = crypto.randomBytes(4).readUInt32BE(0) >>> 0;
   const plainBuf = Buffer.from(payload, "utf8");
@@ -2834,21 +2812,11 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   let source = readScriptSource(script);
   if (source == null) return res.status(404).json({ error: "Source file missing" });
-  const wantObfView = req.query.obf === "1" || req.query.obf === "true";
-  if (wantObfView && script.obfuscated) {
-    try {
-      source = obfuscateByMode(source, script.obfMode, deriveObfSeed(script.id));
-    } catch (e) {
-      console.error("OBF source preview generation failed:", e);
-      return res.status(500).json({ error: "Failed to generate obfuscated source preview." });
-    }
-  }
   res.json({
     id: script.id,
     name: script.name,
     enabled: script.enabled,
-    obfuscated: !!script.obfuscated,
-    obfMode: normalizeObfMode(script.obfMode),
+    obfuscated: false,
     hasWebhook: !!readBotConfig().webhooks?.[script.id],
     source,
   });
@@ -2921,10 +2889,6 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
   if (!source || typeof source !== "string") return res.status(400).json({ error: "Lua source is required" });
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
-  const wantObf = req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
-  if (wantObf && Buffer.byteLength(source, "utf8") > MAX_DELIVER_OBF_BYTES) {
-    return res.status(413).json({ error: "Delivery-time OBF supports source files up to 700 KB. Disable OBF to upload a larger script." });
-  }
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
@@ -2946,15 +2910,13 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
 
   const id = generateId();
   const filename = `${id}.lua`;
-  // KM1 protect-at-rest (obfuscation applied at loader time so each run is unique)
-  const obfMode = normalizeObfMode(req.body.obfMode);
+  // KM1 protects the source at rest; delivery uses the compact encrypted loader.
   const protectedPayload = protectSource(source, id);
 
   const script = {
     id, name: name.trim().slice(0, 100), filename, enabled: true,
     protected: true,
-    obfuscated: wantObf,
-    obfMode,
+    obfuscated: false,
     ownerId: userId, ownerUsername: req.session.user.username,
     guildId: guildId || null, createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -2986,13 +2948,6 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
 
-  const nextObfuscated = req.body.obfuscate === undefined
-    ? !!script.obfuscated
-    : req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
-  const obfSource = typeof source === "string" ? source : readScriptSource(script);
-  if (nextObfuscated && obfSource != null && Buffer.byteLength(obfSource, "utf8") > MAX_DELIVER_OBF_BYTES) {
-    return res.status(413).json({ error: "Delivery-time OBF supports source files up to 700 KB. Disable OBF to save a larger script." });
-  }
   const webhookAction = String(req.body.webhookAction || "keep");
   let nextWebhook = "";
   if (webhookAction === "set") {
@@ -3019,13 +2974,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     const protectedPayload = protectSource(source, script.id);
     await saveScriptSource(script.id, protectedPayload);
     script.protected = true;
-    if (req.body.obfuscate !== undefined) {
-      script.obfuscated = req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
-    }
-  } else if (req.body.obfuscate !== undefined) {
-    script.obfuscated = req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
   }
-  if (req.body.obfMode !== undefined) script.obfMode = normalizeObfMode(req.body.obfMode);
 
   if (webhookAction !== "keep") {
     const config = readBotConfig();
@@ -3035,6 +2984,8 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     await writeBotConfig(config);
   }
 
+  script.obfuscated = false;
+  delete script.obfMode;
   script.updatedAt = new Date().toISOString();
   writeDB(db);
 
@@ -3785,17 +3736,9 @@ ${sourceCode}`;
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
-    // ----- Pack part download (multi-instance safe: re-derive the SAME payload) -----
-    // BUG FIX: this used to slice straight from plainSource (raw script).
-    // But the bootstrap sent to the executor is built from `payload`, which is
-    // obfuscateLua(plainSource) whenever script.obfuscated is true and the
-    // script is small enough to obfuscate — a DIFFERENT, usually much longer
-    // byte sequence than plainSource. Slicing the wrong buffer produced parts
-    // that never matched what the client expected, so later parts ran out of
-    // data or decrypted to garbage → "[Kyperum] Download failed part N".
-    // Fix: rebuild the exact same payload here (obfuscateLua is now seeded
-    // deterministically by scriptId, so it reproduces identical bytes) before
-    // slicing, so every part — on every replica — slices the right buffer.
+    // ----- Pack part download (multi-instance safe) -----
+    // Delivery OBF is disabled; multipart requests must slice the same original
+    // source used by the compact loader bootstrap.
     const isPack = req.query.pack === "1" || req.query.pack === "true";
     const partNum = req.query.part != null ? parseInt(req.query.part, 10) : NaN;
     if (isPack && Number.isFinite(partNum)) {
@@ -3808,19 +3751,7 @@ ${sourceCode}`;
       const packKey = Buffer.from(kh, "hex");
       if (packKey.length !== 32) return sendLua(kickPlayer("Bad Pack Key"));
 
-      // Must match buildSecureLoader MAX_DELIVER_OBF_BYTES and mode exactly.
-      let packPayload = plainSource;
-      if (script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") > MAX_DELIVER_OBF_BYTES) {
-        return sendLua(kickPlayer("Pack Obf Size Limit"));
-      }
-      if (script.obfuscated === true) {
-        try {
-          packPayload = obfuscateByMode(plainSource, script.obfMode, deriveObfSeed(scriptId));
-        } catch (e) {
-          console.error("pack obfuscateByMode regen failed:", e);
-          return sendLua(kickPlayer("Pack Obf Error"));
-        }
-      }
+      const packPayload = plainSource;
 
       const plainBuf = Buffer.from(packPayload, "utf8");
       const startIdx = (Math.max(1, partNum) - 1) * psz;
@@ -3845,9 +3776,8 @@ ${sourceCode}`;
     }
 
     try {
-      const doObf = script.obfuscated === true;
       // Empty providedKey → loader reads global script_key (preferred public format)
-      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf, cookieAccess ? cookieToken : "", script.obfMode);
+      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
       void incrementPublicMetric("loader_downloads");
       return sendLua(boot);
     } catch (e) {
@@ -4840,20 +4770,10 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <span id="fileName">No file selected</span>
     </div>
     <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
-    <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
-      <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
-      <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
-    </label>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <label class="l" for="scriptObfMode">OBF mode</label>
-    <select id="scriptObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
-      <option value="kyperum" selected>Kyperum Obf — Recommended</option>
-      <option value="light">Light — maximum compatibility</option>
-      <option value="luau51">Luau / Lua 5.1 — portability</option>
-    </select>
-    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">With delivery OBF enabled, source files are limited to 700 KiB (716,800 bytes).</p>
+    <p style="color:var(--mute);font-size:12px;margin:12px 0">Delivery OBF is disabled to keep loaders compact; source remains protected at rest and encrypted during transport.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -4883,21 +4803,6 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <div id="editWebhookFields" style="display:none">
       <label class="l" for="editWebhookUrl">New webhook URL (leave blank to remove)</label>
       <input id="editWebhookUrl" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
-    </div>
-    <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
-      <input type="checkbox" id="editObf" style="width:18px;height:18px;accent-color:var(--gold)">
-      <span><b>Obfuscate on deliver</b></span>
-    </label>
-    <label class="l" for="editObfMode">OBF mode</label>
-    <select id="editObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
-      <option value="kyperum">Kyperum Obf — Recommended</option>
-      <option value="light">Light — maximum compatibility</option>
-      <option value="luau51">Luau / Lua 5.1 — portability</option>
-    </select>
-    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">With delivery OBF enabled, source files are limited to 700 KiB (716,800 bytes).</p>
-    <div id="editObfNote" style="display:none;margin-bottom:10px">
-      <button class="btn btn-ghost btn-sm" type="button" onclick="viewObfSource()">View obfuscated preview</button>
-      <span style="color:var(--mute);font-size:12px;margin-left:8px">Preview only — keep editing plain source</span>
     </div>
     <div class="modal-act">
       <button class="btn btn-ghost" onclick="closeEdit()">Cancel</button>
@@ -4933,14 +4838,11 @@ document.addEventListener('click',function(e){
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var webhookUrl=$('scriptWebhook').value.trim();
-  var obfuscate=!!$('scriptObf')&&$('scriptObf').checked;
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    if(obfuscate&&new TextEncoder().encode(source).length>700*1024){toast('Delivery OBF supports up to 700 KiB (716,800 bytes)','err');b.disabled=false;b.textContent='Protect and upload';return;}
-    var obfMode=($('scriptObfMode')&&$('scriptObfMode').value)||'kyperum';
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:obfuscate,obfMode:obfMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -4959,29 +4861,15 @@ async function openEdit(id){
   editingId=id;
   $('editFileInput').value='';$('editFileName').textContent='No file selected';
   $('editName').value='Loading...';$('editSource').value='Loading...';
-  if($('editObf')) $('editObf').checked=false;
   $('editWebhookChange').checked=false;$('editWebhookFields').style.display='none';$('editWebhookUrl').value='';
   $('editWebhookStatus').textContent='Loading webhook status…';
-  if($('editObfNote')) $('editObfNote').style.display='none';
   $('editModal').classList.add('show');
   try{
     var r=await fetch('/api/scripts/'+id+'/source');var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;$('editSource').value=d.source||'';
-    if($('editObf')) $('editObf').checked=!!d.obfuscated;
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
-    if($('editObfMode')) $('editObfMode').value=d.obfMode||'kyperum';
-    if($('editObfNote')) $('editObfNote').style.display=d.obfuscated?'block':'none';
   }catch(e){toast('Failed to load script source','err');closeEdit();}
-}
-async function viewObfSource(){
-  if(!editingId)return;
-  try{
-    var r=await fetch('/api/scripts/'+editingId+'/source?obf=1');var d=await r.json();
-    if(!r.ok){toast(d.error||'Failed','err');return;}
-    $('editSource').value=d.source||'';
-    toast('Showing obfuscated preview — do not save unless you intend to replace source','ok');
-  }catch(e){toast('Failed to load OBF preview','err');}
 }
 function closeEdit(){$('editModal').classList.remove('show');editingId=null;}
  $('editWebhookChange').addEventListener('change',function(){$('editWebhookFields').style.display=this.checked?'block':'none';});
@@ -4990,13 +4878,11 @@ async function saveEdit(){
   var name=$('editName').value.trim(),source=$('editSource').value;
   if(!name){toast('Script name cannot be empty','err');return;}
   if(!source.trim()){toast('Source code cannot be empty','err');return;}
-  if($('editObf')&&$('editObf').checked&&new TextEncoder().encode(source).length>700*1024){toast('Delivery OBF supports up to 700 KiB (716,800 bytes)','err');return;}
   var b=$('editSaveBtn');b.disabled=true;b.textContent='Saving...';
   try{
-    var obfMode=($('editObfMode')&&$('editObfMode').value)||'kyperum';
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:(!!$('editObf')&&$('editObf').checked),obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
