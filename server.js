@@ -576,6 +576,23 @@ async function initPostgres() {
     await client.query(`CREATE INDEX IF NOT EXISTS user_sessions_expire_idx ON user_sessions (expire)`);
     await client.query(`DELETE FROM user_sessions WHERE expire <= NOW()`);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public_metric_counters (
+        metric TEXT PRIMARY KEY,
+        value BIGINT NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public_service_uptime (
+        singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton = TRUE),
+        tracking_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        uptime_seconds BIGINT NOT NULL DEFAULT 0,
+        last_heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`INSERT INTO public_service_uptime (singleton) VALUES (TRUE) ON CONFLICT (singleton) DO NOTHING`);
+
     for (const [key, file] of [
       ["scripts", DB_FILE],
       ["keys", KEYS_FILE],
@@ -640,6 +657,45 @@ async function initPostgres() {
   } finally {
     client.release();
   }
+}
+
+async function incrementPublicMetric(metric) {
+  if (!new Set(["loader_downloads", "injections"]).has(metric)) return;
+  try {
+    await pool.query(
+      `INSERT INTO public_metric_counters (metric, value, updated_at)
+       VALUES ($1, 1, NOW())
+       ON CONFLICT (metric) DO UPDATE
+       SET value = public_metric_counters.value + 1, updated_at = NOW()`,
+      [metric]
+    );
+  } catch (err) {
+    console.error(`❌ Public metric increment failed (${metric}):`, err.message);
+  }
+}
+
+async function updateServiceUptimeHeartbeat() {
+  try {
+    await pool.query(
+      `INSERT INTO public_service_uptime (singleton, tracking_started_at, uptime_seconds, last_heartbeat_at)
+       VALUES (TRUE, NOW(), 0, NOW())
+       ON CONFLICT (singleton) DO UPDATE SET
+         uptime_seconds = public_service_uptime.uptime_seconds +
+           LEAST(75, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - public_service_uptime.last_heartbeat_at)))::BIGINT)),
+         last_heartbeat_at = NOW()`
+    );
+  } catch (err) {
+    console.error("❌ Service uptime heartbeat failed:", err.message);
+  }
+}
+
+function startServiceUptimeTracking() {
+  const beat = async () => {
+    await updateServiceUptimeHeartbeat();
+    const timer = setTimeout(beat, 60_000);
+    timer.unref?.();
+  };
+  void beat();
 }
 
 async function saveScriptSource(scriptId, protectedSource) {
@@ -1815,6 +1871,15 @@ button,input,textarea{font-family:inherit}
 .stat:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:var(--shadow-sm)}
 .stat b{display:block;font-size:27px;letter-spacing:-.7px;font-family:'Sora',sans-serif}
 .stat span{font-size:13px;color:var(--mute2)}
+.stat-label{display:block;margin-top:7px;color:var(--mute2);font-size:13px}
+.statistics-meta{margin:18px 0 70px;color:var(--mute2);font-size:13px}
+.changelog-list{display:grid;gap:13px;margin:10px 0 76px}
+.changelog-item{padding:23px 25px;border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(145deg,rgba(255,255,255,.025),var(--panel));transition:border-color .18s,transform .18s}
+.changelog-item:hover{border-color:var(--line2);transform:translateY(-2px)}
+.changelog-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:11px;color:var(--mute2);font:600 12px var(--mono)}
+.changelog-type{padding:4px 9px;border:1px solid rgba(57,232,121,.22);border-radius:999px;color:var(--gold);background:rgba(57,232,121,.07);font:700 10px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.changelog-item h2{font:700 18px 'Sora',sans-serif;letter-spacing:-.3px}
+.changelog-item p{margin-top:7px;color:var(--mute);font-size:14px;line-height:1.7}
 .meter{height:6px;border-radius:99px;background:var(--line);margin-top:11px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--grad-gold);border-radius:99px}
 .h-row{display:flex;align-items:center;gap:14px;margin:48px 0 18px}
@@ -2105,6 +2170,8 @@ ${FONTS}
     ${user ? link("/appearance", "Bot identity", "appearance") : ""}
     ${link("/obf", "Obfuscator", "obf")}
     ${link("/pricing", "Plans", "pricing")}
+    ${link("/changelog", "Changelog", "changelog")}
+    ${link("/statistics", "Statistics", "statistics")}
     ${link("/redeem", "Redeem", "redeem")}
     ${user ? link("/profile", "Account", "profile") : ""}
 
@@ -2114,7 +2181,7 @@ ${FONTS}
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><img class="footer-mark" src="/kyperum-logo.jpg" alt=""> Kyperum — Lua script protection</span>
-  <nav><a href="/pricing" data-i18n="nav.plans">Pricing</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
+  <nav><a href="/pricing" data-i18n="nav.plans">Pricing</a><a href="/changelog">Changelog</a><a href="/statistics">Statistics</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
 <script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${script || ""}</script>
 </body>
@@ -2999,12 +3066,14 @@ app.get("/api/hwid/check", (req, res) => {
 
   if (isFreeMode) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: null, username: null });
+    void incrementPublicMetric("injections");
     return res.json({ valid: true, freeMode: true });
   }
 
   const cookieEntry = cookie ? readBotConfig().cookieAccess?.[String(cookie)] : null;
   if (cookieEntry && String(cookieEntry.scriptId) === String(scriptId) && (!cookieEntry.expiry || new Date(cookieEntry.expiry) >= new Date())) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: cookieEntry.userId, username: cookieEntry.username });
+    void incrementPublicMetric("injections");
     return res.json({ valid: true, cookieAccess: true });
   }
 
@@ -3027,6 +3096,7 @@ app.get("/api/hwid/check", (req, res) => {
     keyData.hwid = hwid;
     writeKeys(keys);
     triggerExecutionLogAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+    void incrementPublicMetric("injections");
     return res.json({ valid: true, bound: true });
   }
 
@@ -3035,6 +3105,7 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   triggerExecutionLogAsync({ scriptId, key: keyData.key, hwid, userId: keyData.userId, username: keyData.username });
+  void incrementPublicMetric("injections");
   return res.json({ valid: true });
 });
 
@@ -3417,6 +3488,7 @@ ${sourceCode}`;
       const doObf = script.obfuscated === true;
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, doObf, cookieAccess ? cookieToken : "");
+      void incrementPublicMetric("loader_downloads");
       return sendLua(boot);
     } catch (e) {
       console.error("buildSecureLoader failed:", e);
@@ -3742,6 +3814,48 @@ app.delete("/api/admin/discount", isAdmin, (req, res) => {
 });
 
 // ==================== PUBLIC PAGES ====================
+
+app.get("/api/public/statistics", async (req, res) => {
+  try {
+    const [counters, activeUsers, uptime] = await Promise.all([
+      pool.query("SELECT metric, value FROM public_metric_counters WHERE metric IN ('loader_downloads', 'injections')"),
+      pool.query("SELECT COUNT(DISTINCT sess->'user'->>'id')::BIGINT AS count FROM user_sessions WHERE expire > NOW() AND sess->'user'->'id' IS NOT NULL"),
+      pool.query("SELECT tracking_started_at, uptime_seconds, LEAST(75, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - last_heartbeat_at)))::BIGINT)) AS current_interval FROM public_service_uptime WHERE singleton = TRUE"),
+    ]);
+    const counts = Object.fromEntries(counters.rows.map(row => [row.metric, Number(row.value)]));
+    const row = uptime.rows[0];
+    const trackedSeconds = row ? Number(row.uptime_seconds) + Number(row.current_interval) : 0;
+    const elapsedSeconds = row ? Math.max(0, (Date.now() - new Date(row.tracking_started_at).getTime()) / 1000) : 0;
+    return res.json({
+      servers: readJSON(GUILDS_FILE, []).length,
+      activeUsers: Number(activeUsers.rows[0]?.count || 0),
+      loaderDownloads: counts.loader_downloads || 0,
+      injections: counts.injections || 0,
+      uptimePercent: elapsedSeconds > 0 ? Math.min(100, trackedSeconds / elapsedSeconds * 100) : 0,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("Public statistics query failed:", err.message);
+    return res.status(503).json({ error: "Statistics temporarily unavailable" });
+  }
+});
+
+app.get("/changelog", (req, res) => {
+  const entries = [
+    { date: "2026-12-22", title: "Mejoras en comandos de acceso", text: "Se añadió la retirada de whitelist con selección de script y confirmación más clara; también se retiraron comandos obsoletos." },
+    { date: "2026-12-22", title: "Correcciones de compatibilidad", text: "Se ajustó el comportamiento de paneles y claves vinculados a servidores de Discord, y se revirtió un cambio de alcance del loader para mantener el flujo anterior." },
+    { date: "2026-12-22", title: "Estabilidad del panel", text: "Se corrigió la respuesta de confirmación de retirada de whitelist para que se muestre como embed." },
+  ];
+  const body = `<main class="wrap section"><div class="badge free">Kyperum updates</div><h1>Changelog</h1><p class="sub">Historial breve de parches, mejoras de estabilidad y compatibilidad.</p><div class="changelog-list">${entries.map(item => `<article class="changelog-item"><div class="changelog-meta"><time datetime="${item.date}">${item.date}</time><span class="changelog-type">Patch</span></div><h2>${item.title}</h2><p>${item.text}</p></article>`).join("")}</div></main>`;
+  res.send(page({ req, title: "Changelog • Kyperum", active: "changelog", body }));
+});
+
+app.get("/statistics", (req, res) => {
+  const cards = [["servers", "Servidores del bot"], ["activeUsers", "Usuarios activos"], ["loaderDownloads", "Descargas del loader"], ["injections", "Ejecuciones / inyecciones"], ["uptimePercent", "Uptime"]];
+  const body = `<main class="wrap section"><div class="badge free">Kyperum live</div><h1>Statistics</h1><p class="sub">Métricas del servicio actualizadas automáticamente cada 15 segundos.</p><div class="stats">${cards.map(([id, label]) => `<article class="stat"><b id="stat-${id}">—</b><span class="stat-label">${label}</span></article>`).join("")}</div><p class="statistics-meta">“Usuarios activos” cuenta sesiones de inicio de sesión autenticadas y no expiradas. El uptime se calcula desde el inicio del monitoreo; los intervalos sin heartbeat no se cuentan como tiempo en línea.</p><p id="stats-updated" class="statistics-meta" aria-live="polite"></p></main>`;
+  const script = `async function refreshStats(){try{const r=await fetch('/api/public/statistics',{cache:'no-store'});if(!r.ok)throw new Error('unavailable');const s=await r.json();document.getElementById('stat-servers').textContent=Number(s.servers).toLocaleString();document.getElementById('stat-activeUsers').textContent=Number(s.activeUsers).toLocaleString();document.getElementById('stat-loaderDownloads').textContent=Number(s.loaderDownloads).toLocaleString();document.getElementById('stat-injections').textContent=Number(s.injections).toLocaleString();document.getElementById('stat-uptimePercent').textContent=Number(s.uptimePercent).toFixed(2)+'%';document.getElementById('stats-updated').textContent='Actualizado: '+new Date(s.updatedAt).toLocaleTimeString()}catch(e){document.getElementById('stats-updated').textContent='No se pudieron actualizar las métricas; reintentando…'}}refreshStats();setInterval(refreshStats,15000);`;
+  res.send(page({ req, title: "Statistics • Kyperum", active: "statistics", body, script }));
+});
 
 app.get("/", (req, res) => {
   const db = readDB();
@@ -4711,6 +4825,7 @@ async function startServer() {
     try {
       await initPostgres();
       console.log(`PostgreSQL: connected`);
+      startServiceUptimeTracking();
       return;
     } catch (err) {
       console.error(`❌ PostgreSQL startup attempt ${attempt}/${maxAttempts} failed:`, err.message || err);
