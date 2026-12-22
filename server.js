@@ -2586,9 +2586,9 @@ app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
   });
 });
 
-async function refreshGuildAppearancePanels(guildId, guildConfig, appearance) {
+async function refreshGuildBotAppearance(guildId, guildConfig, appearance) {
   const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
-  if (!token) return { updated: 0, warning: "No se encontró el token del bot para actualizar los embeds existentes." };
+  if (!token) return { updated: 0, updatedPanels: 0, warning: "No se encontró el token del bot para actualizar la identidad visual en mensajes existentes." };
   const panels = { ...(guildConfig.panels || {}) };
   if (!Object.keys(panels).length && guildConfig.panelScriptId && guildConfig.panelChannelId) {
     panels[String(guildConfig.panelScriptId)] = {
@@ -2597,55 +2597,74 @@ async function refreshGuildAppearancePanels(guildId, guildConfig, appearance) {
       messageId: guildConfig.panelMessageId || null,
     };
   }
+  const panelIds = new Set(Object.values(panels).map(panel => String(panel?.messageId || "")).filter(Boolean));
   let updated = 0;
+  let updatedPanels = 0;
   const warnings = [];
-  for (const [scriptId, panel] of Object.entries(panels)) {
-    if (!panel?.channelId) continue;
-    try {
-      let messageId = panel.messageId ? String(panel.messageId) : "";
-      let message;
-      if (messageId) {
-        const response = await axios.get(`https://discord.com/api/v10/channels/${panel.channelId}/messages/${messageId}`, {
-          headers: { Authorization: `Bot ${token}` }, timeout: 7000,
-        });
-        message = response.data;
-      } else {
-        const response = await axios.get(`https://discord.com/api/v10/channels/${panel.channelId}/messages`, {
-          headers: { Authorization: `Bot ${token}` }, params: { limit: 100 }, timeout: 7000,
-        });
-        message = (response.data || []).find(candidate => (candidate.components || []).some(row =>
-          (row.components || []).some(component => String(component.custom_id || "").startsWith(`get_script:${panel.ownerId}:`) && String(component.custom_id).endsWith(`:${scriptId}`))));
-        if (!message) {
-          warnings.push(`No se localizó el panel ${scriptId} en el canal ${panel.channelId}.`);
-          continue;
-        }
-        messageId = String(message.id);
-        panel.messageId = messageId;
-      }
-      const oldEmbed = message.embeds?.[0];
-      if (!oldEmbed) continue;
-      const embed = {};
-      for (const key of ["title", "description", "url", "timestamp", "fields", "image", "thumbnail", "footer"]) {
-        if (oldEmbed[key] !== undefined) embed[key] = oldEmbed[key];
-      }
-      const author = { name: String(appearance.name || "Kyperum").slice(0, 256) };
-      if (appearance.avatarUrl) author.icon_url = appearance.avatarUrl;
-      embed.author = author;
-      embed.color = Number.isInteger(Number(appearance.panelColor)) ? Number(appearance.panelColor) : (oldEmbed.color || 0x2ECC71);
-      const fields = Array.isArray(embed.fields) ? embed.fields.filter(field => field.name !== "Server description") : [];
-      const description = String(appearance.description || "").trim().slice(0, 500);
-      if (description && fields.length < 25) fields.push({ name: "Server description", value: description });
-      if (fields.length) embed.fields = fields;
-      else delete embed.fields;
-      await axios.patch(`https://discord.com/api/v10/channels/${panel.channelId}/messages/${messageId}`, { embeds: [embed] }, {
-        headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" }, timeout: 7000,
-      });
-      updated += 1;
-    } catch (err) {
-      warnings.push(`No se pudo actualizar un panel de ${guildId}: ${err.response?.status || err.code || err.message}`);
-    }
+  const headers = { Authorization: `Bot ${token}` };
+  let botId = "";
+  try {
+    const me = await axios.get("https://discord.com/api/v10/users/@me", { headers, timeout: 7000 });
+    botId = String(me.data?.id || "");
+  } catch (err) {
+    return { updated, updatedPanels, warning: `No se pudo identificar el bot en Discord: ${err.response?.status || err.code || err.message}` };
   }
-  return { updated, warning: warnings.length ? warnings.join(" ") : null };
+  try {
+    await axios.patch(`https://discord.com/api/v10/guilds/${guildId}/members/@me`, { nick: String(appearance.name || "Kyperum").slice(0, 32) }, {
+      headers: { ...headers, "Content-Type": "application/json" }, timeout: 7000,
+    });
+  } catch (err) {
+    warnings.push(`Discord no permitió cambiar el apodo del bot en este servidor (${err.response?.status || err.code || err.message}); los embeds todavía pueden mostrar el nombre personalizado.`);
+  }
+  try {
+    const channelsResponse = await axios.get(`https://discord.com/api/v10/guilds/${guildId}/channels`, { headers, timeout: 10000 });
+    const channels = (channelsResponse.data || []).filter(channel => [0, 5].includes(channel.type));
+    for (const channel of channels) {
+      try {
+        const response = await axios.get(`https://discord.com/api/v10/channels/${channel.id}/messages`, {
+          headers, params: { limit: 100 }, timeout: 10000,
+        });
+        for (const message of response.data || []) {
+          if (String(message.author?.id || "") !== botId || !Array.isArray(message.embeds) || !message.embeds.length) continue;
+          const hasPanelComponent = (message.components || []).some(row => (row.components || []).some(component =>
+            String(component.custom_id || "").startsWith("get_script:")));
+          if (hasPanelComponent) panelIds.add(String(message.id));
+          const embeds = message.embeds.map(oldEmbed => {
+            const embed = {};
+            for (const key of ["title", "description", "url", "timestamp", "fields", "image", "thumbnail", "footer"]) {
+              if (oldEmbed[key] !== undefined) embed[key] = oldEmbed[key];
+            }
+            const author = { name: String(appearance.name || "Kyperum").slice(0, 256) };
+            if (appearance.avatarUrl) author.icon_url = appearance.avatarUrl;
+            embed.author = author;
+            const fields = Array.isArray(embed.fields) ? embed.fields.filter(field => field.name !== "Server description") : [];
+            const description = String(appearance.description || "").trim().slice(0, 500);
+            if (description && fields.length < 25) fields.push({ name: "Server description", value: description });
+            if (fields.length) embed.fields = fields;
+            else delete embed.fields;
+            if (panelIds.has(String(message.id))) {
+              embed.color = Number.isInteger(Number(appearance.panelColor)) ? Number(appearance.panelColor) : (oldEmbed.color || 0x2ECC71);
+            } else if (oldEmbed.color !== undefined) embed.color = oldEmbed.color;
+            return embed;
+          });
+          await axios.patch(`https://discord.com/api/v10/channels/${channel.id}/messages/${message.id}`, { embeds }, {
+            headers: { ...headers, "Content-Type": "application/json" }, timeout: 10000,
+          });
+          updated += 1;
+          if (panelIds.has(String(message.id))) updatedPanels += 1;
+          for (const panel of Object.values(panels)) {
+            if (String(panel?.channelId) === String(channel.id) &&
+                (String(panel?.messageId || "") === String(message.id) || hasPanelComponent)) panel.messageId = String(message.id);
+          }
+        }
+      } catch (err) {
+        warnings.push(`No se pudieron revisar mensajes del canal ${channel.name || channel.id}: ${err.response?.status || err.code || err.message}`);
+      }
+    }
+  } catch (err) {
+    warnings.push(`No se pudieron obtener los canales del servidor para aplicar la identidad visual: ${err.response?.status || err.code || err.message}`);
+  }
+  return { updated, updatedPanels, panels, warning: warnings.length ? warnings.join(" ") : null };
 }
 
 app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
@@ -2725,18 +2744,18 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   appearance.descriptionOwnerId = description ? String(req.session.user.id) : null;
   all[guildId] = { ...guildConfig, appearance };
   await writeBotConfig(all);
-  const sync = await refreshGuildAppearancePanels(guildId, all[guildId], appearance);
-  if (sync.updated) {
+  const sync = await refreshGuildBotAppearance(guildId, all[guildId], appearance);
+  if (sync.updated || sync.updatedPanels) {
     const latest = readBotConfig();
     if (latest[guildId]?.panels) {
       for (const [scriptId, panel] of Object.entries(latest[guildId].panels)) {
-        const updatedPanel = all[guildId].panels?.[scriptId];
+        const updatedPanel = sync.panels?.[scriptId];
         if (updatedPanel?.messageId) panel.messageId = updatedPanel.messageId;
       }
       await writeBotConfig(latest);
     }
   }
-  res.json({ success: true, updatedPanels: sync.updated, warning: sync.warning, settings: { name, avatarUrl: appearance.avatarUrl, description, panelColor: premium && Number.isInteger(appearance.panelColor) ? `#${Number(appearance.panelColor).toString(16).padStart(6, "0")}` : "" }, premium });
+  res.json({ success: true, updatedBotEmbeds: sync.updated, updatedPanels: sync.updatedPanels, warning: sync.warning, settings: { name, avatarUrl: appearance.avatarUrl, description, panelColor: premium && Number.isInteger(appearance.panelColor) ? `#${Number(appearance.panelColor).toString(16).padStart(6, "0")}` : "" }, premium });
 });
 
 // ==================== API SCRIPTS ====================
@@ -4541,7 +4560,7 @@ app.get("/appearance", requireAuth, (req, res) => {
 <main class="wrap" style="padding-bottom:40px">
   <div class="page-head" style="padding-bottom:12px">
     <h1>Identidad del bot por servidor</h1>
-    <p>Selecciona el servidor que quieres personalizar. El nombre, la imagen, la descripción y el color se guardan y se muestran solo en ese servidor; no cambian la identidad de Kyperum en otros servidores ni el perfil global del bot.</p>
+        <p>Selecciona el servidor que quieres personalizar. El nombre, la imagen y la descripción cambian la identidad visual del bot solo en ese servidor. El color es un ajuste aparte del embed del panel de funciones.</p>
   </div>
   <div id="appearanceStatus" class="alert gold" role="status" aria-live="polite">Cargando servidores donde tienes permisos y Kyperum está instalado…</div>
   <div class="appearance-grid" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:20px;align-items:start">
@@ -4567,31 +4586,32 @@ app.get("/appearance", requireAuth, (req, res) => {
         </div>
         <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego «Guardar identidad visual» para aplicarlo solo al servidor seleccionado.</p>
         <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
-        <div style="display:flex;gap:12px;align-items:center"><input id="appearancePanelColor" type="color" value="#2ecc71" style="width:62px;height:46px;padding:4px" ${premium ? "" : "disabled"}><span id="appearancePanelColorHint" style="color:var(--mute);font-size:12px">${premium ? "Se aplicará de inmediato a los paneles de este servidor." : "Se requiere Premium o Premium Plus para cambiar este color."}</span></div>
-        <label for="appearanceDescription"><b>Descripción del servidor</b> <span class="badge free">Gratis</span></label>
-        <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve que aparecerá en el embed del panel de funciones…" style="min-height:110px;resize:vertical" disabled></textarea>
-        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">Gratis. Solo aparecerá en los paneles de funciones de este servidor.</p>
+        <div style="display:flex;gap:12px;align-items:center"><input id="appearancePanelColor" type="color" value="#2ecc71" style="width:62px;height:46px;padding:4px" ${premium ? "" : "disabled"}><span id="appearancePanelColorHint" style="color:var(--mute);font-size:12px">${premium ? "Este color solo se usa en el panel de funciones de este servidor." : "Se requiere Premium o Premium Plus para cambiar este color."}</span></div>
+        <label for="appearanceDescription"><b>Descripción visual del bot</b> <span class="badge free">Gratis</span></label>
+        <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve para los embeds del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
+        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">Gratis. Se mostrará en los embeds del bot solo en este servidor.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button class="btn btn-gold" id="appearanceSave" disabled>Guardar identidad visual</button>
+          <button class="btn btn-gold" id="appearanceSave" disabled>Aplicar identidad visual del bot</button>
           <a class="btn btn-ghost" href="/redeem">Ver planes</a>
         </div>
       </div>
     </section>
     <aside class="box" style="padding:24px">
-      <h3>Vista previa del panel de funciones</h3>
-      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Este ejemplo muestra el aspecto del embed del panel. El título y texto propios del script se conservan.</p>
+      <h3>Vista previa de la identidad del bot</h3>
+      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Así se verán el nombre, la imagen y la descripción del bot en sus embeds de este servidor.</p>
       <div id="appearancePreviewCard" style="border-left:4px solid #2ecc71;background:#313338;border-radius:8px;padding:16px;min-height:160px;color:#dbdee1">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
           <div id="appearanceAvatarFallback" style="width:24px;height:24px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-size:12px;font-weight:800;color:#101010">K</div>
           <img id="appearanceAvatarPreview" alt="Imagen del bot en el embed" style="display:none;width:24px;height:24px;border-radius:50%;object-fit:cover">
           <b id="appearanceNamePreview" style="font-size:14px">Kyperum</b><span style="font-size:11px;color:#949ba4">APP</span>
         </div>
-        <b style="display:block;font-size:16px;color:#fff;margin-bottom:6px">Panel de funciones</b>
-        <div style="font-size:14px;line-height:1.45">Aquí se conserva el título y la descripción definidos para el panel.</div>
+        <b style="display:block;font-size:16px;color:#fff;margin-bottom:6px">Mensaje del bot</b>
+        <div style="font-size:14px;line-height:1.45">Los mensajes y respuestas del bot usarán esta identidad visual.</div>
         <div id="appearanceDescriptionPreview" style="display:none;margin-top:9px;color:#c7c2cc;font-size:13px;line-height:1.5"></div>
-        <div style="margin-top:14px;display:flex;gap:6px;flex-wrap:wrap"><span class="btn btn-sm" style="background:#248046;color:white;padding:6px 10px">🔑 Redeem Key</span><span class="btn btn-sm" style="background:#5865f2;color:white;padding:6px 10px">📜 Get Script</span><span class="btn btn-sm" style="background:#5865f2;color:white;padding:6px 10px">👤 Get Role</span><span class="btn btn-sm" style="background:#4e5058;color:white;padding:6px 10px">⚙️ Reset HWID</span><span class="btn btn-sm" style="background:#4e5058;color:white;padding:6px 10px">📊 Stats</span></div>
-        <div style="margin-top:12px;color:#949ba4;font-size:11px">Kyperum 👑 · nombre del script</div>
+        <div style="margin-top:12px;color:#949ba4;font-size:11px">Identidad visual del bot · solo este servidor</div>
       </div>
+      <p style="color:var(--mute);font-size:12px;margin:12px 0 0">La imagen personalizada se muestra en los embeds del bot. Discord mantiene una sola foto de perfil global para la cuenta del bot; no permite un avatar de perfil distinto por servidor.</p>
+      <p style="color:var(--mute);font-size:12px;margin:8px 0 0">Al aplicar, también se actualizan los embeds recientes del bot (hasta 100 mensajes por canal); los mensajes nuevos usarán esta apariencia.</p>
       <div class="alert gold" style="margin:18px 0 0;font-size:12px">Solo aparecen servidores que puedes administrar y donde Kyperum está instalado.</div>
     </aside>
   </div>
@@ -4613,7 +4633,7 @@ function updateAppearancePreview(){
   var description=$('appearanceDescription').value.trim();
   $('appearanceDescriptionPreview').textContent=description?'Server description: '+description:'';
   $('appearanceDescriptionPreview').style.display=description?'block':'none';
-  $('appearancePreviewCard').style.borderLeftColor=appearancePremium?$('appearancePanelColor').value:'#39e879';
+  $('appearancePreviewCard').style.borderLeftColor='#2ecc71';
 }
 async function loadAppearanceGuilds(){
   try{
@@ -4669,12 +4689,12 @@ $('appearanceSave').addEventListener('click',async function(){
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(appearanceGuild.value),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();
     if(!r.ok){appearanceMessage(d.error||'No se pudo guardar la identidad visual.','err');return;}
-    var updatedCount=Number(d.updatedPanels||0);
-    appearanceMessage(updatedCount?'Cambios guardados. '+updatedCount+' panel(es) de funciones actualizado(s) al instante en este servidor.':'Cambios guardados; se aplicarán al crear el próximo panel de funciones.'+(d.warning?' '+d.warning:''),'ok');
+    var updatedCount=Number(d.updatedBotEmbeds||0),panelCount=Number(d.updatedPanels||0);
+    appearanceMessage('Identidad del bot aplicada. '+updatedCount+' embed(s) existente(s) del bot actualizado(s) en este servidor.'+(panelCount?' Color del panel aplicado a '+panelCount+' panel(es).':'')+(d.warning?' '+d.warning:''),'ok');
     toast('Identidad visual aplicada','ok');
     await loadAppearanceSettings();
   }catch(e){appearanceMessage('No se pudo guardar la identidad visual.','err');}
-  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Guardar identidad visual';}
+  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Aplicar identidad visual del bot';}
 });
 loadAppearanceGuilds();`;
   res.send(page({ req, title: "Kyperum — Server Appearance", active: "appearance", body, script }));
