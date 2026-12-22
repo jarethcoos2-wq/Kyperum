@@ -3160,51 +3160,6 @@ app.get("/api/cookiegame/access", requireInternalSecret, (req, res) => {
 
 // ==================== LOADER ENDPOINT ====================
 
-// Temporary abuse guard for repeated invalid loader-key attempts.
-// Entries are process-local and expire automatically; valid loader traffic is unaffected.
-const loaderAuthFailures = new Map();
-const LOADER_FAILURE_WINDOW_MS = 5 * 60 * 1000;
-const LOADER_BLOCK_MS = 10 * 60 * 1000;
-const LOADER_FAILURE_LIMIT = 8;
-
-function loaderAuthKey(ip, scriptId) {
-  return `${String(ip || "unknown").slice(0, 128)}:${String(scriptId || "").slice(0, 100)}`;
-}
-
-function isLoaderAuthBlocked(key, now = Date.now()) {
-  const entry = loaderAuthFailures.get(key);
-  if (!entry) return false;
-  if (entry.blockedUntil > now) return true;
-  if (entry.blockedUntil && entry.blockedUntil <= now) {
-    loaderAuthFailures.delete(key);
-    return false;
-  }
-  entry.failures = entry.failures.filter((time) => now - time < LOADER_FAILURE_WINDOW_MS);
-  if (entry.failures.length === 0) loaderAuthFailures.delete(key);
-  return false;
-}
-
-function recordLoaderAuthFailure(key, now = Date.now()) {
-  const entry = loaderAuthFailures.get(key) || { failures: [], blockedUntil: 0 };
-  entry.failures = entry.failures.filter((time) => now - time < LOADER_FAILURE_WINDOW_MS);
-  entry.failures.push(now);
-  if (entry.failures.length >= LOADER_FAILURE_LIMIT) {
-    entry.blockedUntil = now + LOADER_BLOCK_MS;
-    entry.failures = [];
-  }
-  loaderAuthFailures.set(key, entry);
-
-  // Keep memory bounded if many unique IPs probe random script IDs.
-  if (loaderAuthFailures.size > 10000) {
-    for (const [entryKey, value] of loaderAuthFailures) {
-      if (value.blockedUntil <= now && value.failures.every((time) => now - time >= LOADER_FAILURE_WINDOW_MS)) {
-        loaderAuthFailures.delete(entryKey);
-      }
-      if (loaderAuthFailures.size <= 8000) break;
-    }
-  }
-}
-
 app.get("/api/loader/:id.lua", (req, res) => {
   const scriptId = req.params.id;
   const db = readDB();
@@ -3263,10 +3218,6 @@ return`;
   // Treat pack/chunk/key as loader traffic — never return the HTML "copy loader" page
   const isBrowserNav = accept.includes("text/html") && !hasKey && !hasCookie && !hasUid && !isChunkReq && !isPackQuery && !req.query.raw;
   const isLoaderRequest = !isBrowserNav || isKnownExecutor || hasKey || hasCookie || hasUid || isChunkReq || isPackQuery || req.query.raw === "1";
-  const authAttemptKey = loaderAuthKey(req.ip, scriptId);
-  if (isLoaderRequest && isLoaderAuthBlocked(authAttemptKey)) {
-    return sendLua(kickPlayer("Too Many Invalid Key Attempts"), 429);
-  }
 
   function validateCookieAccess(token) {
     if (!token) return null;
@@ -3286,7 +3237,6 @@ return`;
     const allKeys = readKeys();
     const keyData = findKeyRecord(allKeys, providedKey, scriptId);
     if (!keyData) {
-      recordLoaderAuthFailure(authAttemptKey);
       console.warn(`[loader] Invalid Key scriptId=${scriptId} key=${normalizeKey(providedKey).slice(0, 8)}... totalKeys=${allKeys.length}`);
       return { ok: false, reason: "Invalid Key" };
     }
