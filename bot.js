@@ -1221,11 +1221,9 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   savePanel(guildId, scriptId, channel.id, ownerId);
 }
 
-async function restrictedAccessReply(interaction, scriptId, ownerId, expired = false) {
-  const scriptInfo = await fetchScriptById(scriptId);
-  const scriptName = scriptInfo?.name || "Script";
+async function restrictedAccessReply(interaction, ownerId, expired = false) {
   const panelTitle = interaction.message?.embeds?.[0]?.title || interaction.guild?.name || "Kyperum Panel";
-  const title = `Restricted access • ${scriptName} • ${panelTitle}`.slice(0, 256);
+  const title = `Restricted access · ${panelTitle}`.slice(0, 256);
   const description = [
     expired ? "🔑 **Your key has expired.** Redeem a valid key below." : "🔑 **You have a key?** Redeem it using the button below.",
     "📋 **You are on the whitelist?** Use **Get Script** in this panel to receive your loader.",
@@ -1238,10 +1236,10 @@ async function restrictedAccessReply(interaction, scriptId, ownerId, expired = f
     .setFooter({ text: "Kyperum • Restricted access" });
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
+      .setCustomId("redeem_key")
       .setLabel("Redeem Key")
       .setEmoji("🔑")
-      .setStyle(ButtonStyle.Link)
-      .setURL(`${CONFIG.apiBase}/redeem`)
+      .setStyle(ButtonStyle.Success)
   );
   return interaction.editReply({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch(() => {});
 }
@@ -1635,7 +1633,7 @@ async function handleInteraction(interaction) {
           const validKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
 
           if (!validKey) {
-            return restrictedAccessReply(interaction, scriptId, parts[1], matchingKeys.length > 0);
+            return restrictedAccessReply(interaction, parts[1], matchingKeys.length > 0);
           }
 
           const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
