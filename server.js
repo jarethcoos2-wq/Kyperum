@@ -2162,7 +2162,7 @@ function planCards(currentUser) {
       <li><b>${SCRIPT_LIMIT.premium} scripts</b></li>
       <li><b>${PANEL_LIMIT.premium} panels</b></li>
       <li><b>${OBF_LIMIT.premium} OBF scripts</b></li>
-      <li><code>/freemode</code>, <code>/blacklistrole</code>, <code>/cooldownhwid</code>, <code>/resethwiduser</code></li>
+      <li><code>/blacklistrole</code>, <code>/cooldownhwid</code></li>
       <li>Priority support on Discord</li>
     </ul>
     ${premBtn}

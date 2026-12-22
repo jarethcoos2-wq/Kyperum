@@ -337,11 +337,10 @@ function premiumRequiredReply(commandName, extraNote) {
       `**Why upgrade to Ultra?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
-      `• 🎮 \`/freemode\` — enable free mode on your scripts\n` +
       `• 🚫 \`/blacklistrole\` — blacklist roles\n` +
       `• 🔓 \`/unblacklist role\` — unblacklist roles\n` +
       `• ⏱️ \`/cooldownhwid\` — custom HWID reset cooldown\n` +
-      `• 🔄 \`/resethwiduser\` — reset HWID for any user\n\n` +
+      `\n` +
       `**Price:**\n` +
       `🇮🇩 Premium ${PREMIUM_INFO.priceIDR} / Ultra ${PREMIUM_INFO.ultraPriceIDR}\n` +
       `🌍 Premium ${PREMIUM_INFO.priceUSD} / Ultra ${PREMIUM_INFO.ultraPriceUSD}\n\n` +
@@ -627,9 +626,7 @@ async function checkPanelLimit(ownerId, guildId = null, scriptId = null) {
 // ==================== TEMP DATA ====================
 const panelTempData = new Map();
 const buyerRoleTempData = new Map();
-const freeModeTempData = new Map();
 const cooldownTempData = new Map();
-const resetHwidUserTempData = new Map();
 const cookieGames = new Map();
 
 // ==================== SINGLE CLIENT ====================
@@ -1167,18 +1164,9 @@ const commands = [
     .setDescription("Delete your script from Kyperum"),
 
   new SlashCommandBuilder()
-    .setName("freemode")
-    .setDescription("[ULTRA PREMIUM] Enable or disable free mode for a script"),
-
-  new SlashCommandBuilder()
     .setName("resethwid")
     .setDescription("Reset HWID for user")
     .addUserOption(o => o.setName("user").setDescription("User").setRequired(true)),
-
-  new SlashCommandBuilder()
-    .setName("resethwiduser")
-    .setDescription("[ULTRA PREMIUM] Reset HWID for a specific user on a specific script")
-    .addUserOption(o => o.setName("user").setDescription("Target user").setRequired(true)),
 
   new SlashCommandBuilder()
     .setName("cooldownhwid")
@@ -1978,62 +1966,6 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "freemode_select") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const scriptId = interaction.values[0];
-          const tempData = freeModeTempData.get(interaction.user.id);
-          if (!tempData) return interaction.editReply({ content: "❌ Session expired. Please run /freemode again." }).catch(() => {});
-
-          const { mode } = tempData;
-          freeModeTempData.delete(interaction.user.id);
-
-          const cfg = readConfig();
-          if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
-          if (!cfg[interaction.guildId].freeMode) cfg[interaction.guildId].freeMode = {};
-
-          const enabled = mode === "enable";
-          if (enabled) cfg[interaction.guildId].freeMode[scriptId] = true;
-          else delete cfg[interaction.guildId].freeMode[scriptId];
-          writeConfig(cfg);
-
-          try {
-            await axios.post(`${CONFIG.apiBase}/api/freemode/update`,
-              { guildId: interaction.guildId, scriptId, enabled },
-              { headers: internalHeaders, timeout: 8000 }
-            );
-          } catch (err) {
-            console.error(`❌ freemode/update failed: ${describeAxiosError(err)}`);
-          }
-
-          return interaction.editReply({
-            content: `✅ Free mode has been **${enabled ? "ENABLED" : "DISABLED"}**!`
-          }).catch(() => {});
-        } catch {
-          return interaction.editReply({ content: "❌ Failed to update free mode." }).catch(() => {});
-        }
-      }
-
-      if (interaction.customId === "freemode_mode_select") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const mode = interaction.values[0];
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-
-          freeModeTempData.set(interaction.user.id, { mode });
-          const select = new StringSelectMenuBuilder()
-            .setCustomId("freemode_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
-
-          return interaction.editReply({
-            content: `Select a script to ${mode} free mode:`,
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
-        } catch {
-          return interaction.editReply({ content: "❌ Failed to load scripts." }).catch(() => {});
-        }
-      }
-
       if (interaction.customId.startsWith("cooldownhwid_select:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
@@ -2068,29 +2000,6 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "resethwiduser_select") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const scriptId = interaction.values[0];
-          const temp = resetHwidUserTempData.get(interaction.user.id);
-          if (!temp) return interaction.editReply({ content: "❌ Session expired. Run /resethwiduser again." }).catch(() => {});
-          resetHwidUserTempData.delete(interaction.user.id);
-
-          await axios.post(`${CONFIG.apiBase}/api/hwid/reset`,
-            { userId: temp.targetUserId, scriptId },
-            { headers: internalHeaders, timeout: 8000 }
-          );
-
-          return interaction.editReply({
-            content: `✅ HWID reset for <@${temp.targetUserId}>.`
-          }).catch(() => {});
-        } catch (err) {
-          console.error(`❌ resethwiduser_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
-        }
-      }
-
-      
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("blacklist_pick:")) {
         await interaction.deferUpdate().catch(() => {});
         try {
@@ -2517,11 +2426,10 @@ async function handleInteraction(interaction) {
             `**Unlock Ultra Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
             `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
-            `• 🎮 \`/freemode\` — Enable free mode on your scripts\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
             `• ⏱️ \`/cooldownhwid\` — Set custom HWID reset cooldown (default is 1 day)\n` +
-            `• 🔄 \`/resethwiduser\` — Reset HWID for any user on any of your scripts\n\n` +
+            `\n` +
             `**Price:**\n` +
             `🇮🇩 Indonesia: **${PREMIUM_INFO.priceIDR}**\n` +
             `🌍 International: **${PREMIUM_INFO.priceUSD}**\n\n` +
@@ -2726,38 +2634,6 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (commandName === "freemode") {
-        if (!hasPermission(interaction.member, interaction.guildId)) {
-          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
-        }
-
-        const isUltra = await checkUltra(interaction.user.id);
-        if (!isUltra) {
-          return interaction.reply(premiumRequiredReply("freemode", "Only Ultra Premium users can use `/freemode`.")).catch(() => {});
-        }
-
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const options = [
-            new StringSelectMenuOptionBuilder()
-              .setLabel("Enable Free Mode").setDescription("Allow all users to use the script without a key")
-              .setValue("enable").setEmoji("✅"),
-            new StringSelectMenuOptionBuilder()
-              .setLabel("Disable Free Mode").setDescription("Require a key to use the script")
-              .setValue("disable").setEmoji("❌"),
-          ];
-          const select = new StringSelectMenuBuilder()
-            .setCustomId("freemode_mode_select").setPlaceholder("Select mode...").addOptions(options);
-
-          return interaction.editReply({
-            content: "Select whether to enable or disable free mode:",
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
-        } catch {
-          return interaction.editReply({ content: "❌ Failed to open free mode menu." }).catch(() => {});
-        }
-      }
-
       if (commandName === "cookiegame") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
@@ -2872,71 +2748,6 @@ async function handleInteraction(interaction) {
         } catch (err) {
           console.error(`❌ cooldownhwid failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ Failed to set cooldown." }).catch(() => {});
-        }
-      }
-
-      if (commandName === "resethwiduser") {
-        if (!hasPermission(interaction.member, interaction.guildId)) {
-          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
-        }
-        const ultra = await checkUltra(interaction.user.id);
-        if (!ultra) {
-          return interaction.reply(premiumRequiredReply("resethwiduser")).catch(() => {});
-        }
-
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const targetUser = interaction.options.getUser("user");
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-          }
-
-          const keys = readKeys();
-          const myScriptIds = myScripts.map(s => s.id);
-          const targetKeys = keys.filter(k =>
-            String(k.userId) === String(targetUser.id) &&
-            myScriptIds.includes(k.scriptId) &&
-            k.hwid
-          );
-
-          if (targetKeys.length === 0) {
-            return interaction.editReply({
-              content: `❌ <@${targetUser.id}> doesn't have any HWID-bound keys for your scripts.`
-            }).catch(() => {});
-          }
-
-          if (targetKeys.length === 1) {
-            const tk = targetKeys[0];
-            const scriptName = myScripts.find(s => s.id === tk.scriptId)?.name || tk.scriptId;
-            await axios.post(`${CONFIG.apiBase}/api/hwid/reset`,
-              { userId: targetUser.id, scriptId: tk.scriptId },
-              { headers: internalHeaders, timeout: 8000 }
-            );
-            return interaction.editReply({
-              content: `✅ HWID reset for <@${targetUser.id}> on script **${scriptName}**.`
-            }).catch(() => {});
-          }
-
-          resetHwidUserTempData.set(interaction.user.id, { targetUserId: targetUser.id });
-          setTimeout(() => resetHwidUserTempData.delete(interaction.user.id), 5 * 60 * 1000);
-
-          const options = targetKeys.slice(0, 25).map(k => {
-            const scriptName = myScripts.find(s => s.id === k.scriptId)?.name || k.scriptId;
-            return new StringSelectMenuOptionBuilder()
-              .setLabel(scriptName.length > 50 ? scriptName.slice(0, 47) + "..." : scriptName)
-              .setValue(k.scriptId);
-          });
-          const select = new StringSelectMenuBuilder()
-            .setCustomId("resethwiduser_select").setPlaceholder("Select a script...").addOptions(options);
-
-          return interaction.editReply({
-            content: `Select which script's HWID to reset for <@${targetUser.id}>:`,
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
-        } catch (err) {
-          console.error(`❌ resethwiduser failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
         }
       }
 
