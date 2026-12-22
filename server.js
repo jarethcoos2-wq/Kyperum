@@ -2096,6 +2096,8 @@ var KYPERUM_I18N={
   'nav.bot':['Bot identity','Identidad del bot','Identidade do bot','Identité du bot','Bot-Identität','Identità del bot','Identitas bot','ボット設定','机器人身份','هوية البوت','बॉट पहचान','봇 정체성','Профиль бота','Bot kimliği','Danh tính bot','ตัวตนบอต'],
   'nav.obf':['Obfuscator','Ofuscador','Ofuscador','Obfuscateur','Obfuscator','Offuscatore','Obfuscator','難読化ツール','混淆器','أداة التشويش','ऑबफस्केटर','난독화 도구','Обфускатор','Obfuscator','Công cụ làm rối','เครื่องมือทำให้อ่านยาก'],
   'nav.plans':['Plans','Planes','Planos','Offres','Tarife','Piani','Paket','プラン','套餐','الخطط','योजनाएँ','요금제','Тарифы','Planlar','Gói dịch vụ','แพ็กเกจ'],
+  'nav.changelog':['Changelog','Registro de cambios','Registro de alterações','Journal des modifications','Änderungsprotokoll','Registro modifiche','Catatan perubahan','変更履歴','更新日志','سجل التغييرات','परिवर्तन सूची','변경 내역','Журнал изменений','Değişiklik günlüğü','Nhật ký thay đổi','บันทึกการเปลี่ยนแปลง'],
+  'nav.statistics':['Statistics','Estadísticas','Estatísticas','Statistiques','Statistiken','Statistiche','Statistik','統計','统计','الإحصاءات','आँकड़े','통계','Статистика','İstatistikler','Thống kê','สถิติ'],
   'nav.redeem':['Redeem','Canjear','Resgatar','Activer','Einlösen','Riscatta','Tukarkan','引き換え','兑换','استرداد','रिडीम करें','사용하기','Активировать','Kullan','Đổi mã','แลกรับ'],
   'nav.account':['Account','Cuenta','Conta','Compte','Konto','Account','Akun','アカウント','账户','الحساب','खाता','계정','Аккаунт','Hesap','Tài khoản','บัญชี'],
   'nav.login':['Login with Discord','Iniciar sesión con Discord','Entrar com Discord','Se connecter avec Discord','Mit Discord anmelden','Accedi con Discord','Masuk dengan Discord','Discordでログイン','使用 Discord 登录','تسجيل الدخول عبر Discord','Discord से लॉगिन करें','Discord로 로그인','Войти через Discord','Discord ile giriş yap','Đăng nhập bằng Discord','เข้าสู่ระบบด้วย Discord'],
@@ -2142,7 +2144,7 @@ function page({ req, title, active, body, script, bare }) {
   const localeLanguage = isSupportedUiLanguage(user?.preferredLanguage) ? user.preferredLanguage : "en";
   const localeCountry = normalizeCountryCode(user?.preferredCountry);
   const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
-  const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", redeem: "nav.redeem", profile: "nav.account" };
+  const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", changelog: "nav.changelog", statistics: "nav.statistics", redeem: "nav.redeem", profile: "nav.account" };
   const link = (href, label, key) => `<a href="${href}" data-i18n="${navTranslations[key] || ""}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
