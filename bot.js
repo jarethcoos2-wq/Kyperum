@@ -147,7 +147,7 @@ function readConfig() {
   return storeCache.botconfig && typeof storeCache.botconfig === "object" ? storeCache.botconfig : {};
 }
 
-function applyGuildAppearance(embed, guildId) {
+function applyGuildAppearance(embed, guildId, { includeDescription = true } = {}) {
   if (!embed || !guildId) return embed;
   const appearance = readConfig()[String(guildId)]?.appearance;
   if (!appearance || typeof appearance !== "object") return embed;
@@ -167,7 +167,7 @@ function applyGuildAppearance(embed, guildId) {
 
   const descriptionOwnerId = String(appearance.descriptionOwnerId || "");
   const description = String(appearance.description || "").trim().slice(0, 500);
-  if (description) {
+  if (includeDescription && description) {
     const fields = embed.data?.fields || embed.fields || [];
     if (!fields.some(field => field.name === "Server description") && fields.length < 25) {
       if (typeof embed.addFields === "function") embed.addFields({ name: "Server description", value: description });
@@ -185,7 +185,9 @@ function brandInteractionEmbeds(interaction) {
     if (typeof original !== "function") continue;
     interaction[method] = function(options, ...args) {
       if (options && typeof options === "object" && Array.isArray(options.embeds)) {
-        options = { ...options, embeds: options.embeds.map(embed => applyGuildAppearance(embed, guildId)) };
+        const isFunctionPanel = (interaction.message?.components || []).some(row =>
+          (row.components || []).some(component => String(component.customId || component.custom_id || "").startsWith("get_script:")));
+        options = { ...options, embeds: options.embeds.map(embed => applyGuildAppearance(embed, guildId, { includeDescription: !isFunctionPanel })) };
       }
       return original.call(this, options, ...args);
     };
@@ -1288,7 +1290,8 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   const panelColorOwnerId = String(appearance.panelColorOwnerId || "");
   const panelColor = Number(appearance.panelColor);
   if (panelColorOwnerId && isPremiumLocal(panelColorOwnerId) && Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) embed.setColor(panelColor);
-  applyGuildAppearance(embed, guildId);
+  // Paneles de funciones conservan su texto propio; el color sigue siendo el único ajuste específico del panel.
+  applyGuildAppearance(embed, guildId, { includeDescription: false });
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),

@@ -2639,10 +2639,11 @@ async function refreshGuildBotAppearance(guildId, guildConfig, appearance) {
             embed.author = author;
             const fields = Array.isArray(embed.fields) ? embed.fields.filter(field => field.name !== "Server description") : [];
             const description = String(appearance.description || "").trim().slice(0, 500);
-            if (description && fields.length < 25) fields.push({ name: "Server description", value: description });
+            const isFunctionPanel = panelIds.has(String(message.id));
+            if (!isFunctionPanel && description && fields.length < 25) fields.push({ name: "Server description", value: description });
             if (fields.length) embed.fields = fields;
             else delete embed.fields;
-            if (panelIds.has(String(message.id))) {
+            if (isFunctionPanel) {
               embed.color = Number.isInteger(Number(appearance.panelColor)) ? Number(appearance.panelColor) : (oldEmbed.color || 0x2ECC71);
             } else if (oldEmbed.color !== undefined) embed.color = oldEmbed.color;
             return embed;
@@ -4586,7 +4587,12 @@ app.get("/appearance", requireAuth, (req, res) => {
         </div>
         <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego «Guardar identidad visual» para aplicarlo solo al servidor seleccionado.</p>
         <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
-        <div style="display:flex;gap:12px;align-items:center"><input id="appearancePanelColor" type="color" value="#2ecc71" style="width:62px;height:46px;padding:4px" ${premium ? "" : "disabled"}><span id="appearancePanelColorHint" style="color:var(--mute);font-size:12px">${premium ? "Este color solo se usa en el panel de funciones de este servidor." : "Se requiere Premium o Premium Plus para cambiar este color."}</span></div>
+        <div style="display:grid;grid-template-columns:minmax(180px,1fr) 130px;gap:14px;align-items:start;max-width:520px">
+          <div id="appearanceColorField" role="slider" aria-label="Saturación y brillo del color" aria-valuetext="Color seleccionado" tabindex="0" style="height:150px;border-radius:10px;position:relative;cursor:crosshair;touch-action:none;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(145,100%,50%));border:1px solid var(--line2);${premium ? "" : "opacity:.5;pointer-events:none"}"><span id="appearanceColorMarker" style="position:absolute;left:100%;top:0;width:14px;height:14px;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px #000;transform:translate(-50%,-50%);pointer-events:none"></span></div>
+          <div style="display:grid;gap:10px"><label for="appearanceHue"><b style="font-size:12px">Tono</b></label><input id="appearanceHue" type="range" min="0" max="360" value="145" aria-label="Tono del color" style="width:100%;${premium ? "" : "pointer-events:none;opacity:.5"}" ${premium ? "" : "disabled"}><label for="appearancePanelColor"><b style="font-size:12px">Código HEX</b></label><div style="display:flex;align-items:center;gap:6px"><span id="appearanceColorSwatch" style="width:28px;height:28px;border-radius:6px;background:#2ecc71;border:1px solid var(--line2)"></span><input id="appearancePanelColor" type="text" value="#2ecc71" maxlength="7" inputmode="text" aria-label="Código hexadecimal del color" style="width:94px;text-transform:uppercase" ${premium ? "" : "disabled"}></div></div>
+        </div>
+        <p id="appearancePanelColorHint" style="margin:-4px 0 0;color:var(--mute);font-size:12px">${premium ? "Arrastra para ajustar el tono y la intensidad, o escribe un hexadecimal. Solo cambia el color del embed del panel." : "Se requiere Premium o Premium Plus para cambiar este color del panel."}</p>
+        <div id="appearancePanelColorPreview" style="border-left:4px solid #2ecc71;background:#313338;border-radius:7px;padding:12px 14px;color:#dbdee1;font-size:13px">Vista del color del embed del panel de funciones</div>
         <label for="appearanceDescription"><b>Descripción visual del bot</b> <span class="badge free">Gratis</span></label>
         <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve para los embeds del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
         <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">Gratis. Se mostrará en los embeds del bot solo en este servidor.</p>
@@ -4621,9 +4627,14 @@ app.get("/appearance", requireAuth, (req, res) => {
 var appearanceGuild=$('appearanceGuild');
 var appearancePremium=${premium ? "true" : "false"};
 var appearanceImageData=null;
+var appearanceColorDragging=false;
 var appearanceSelectionKey='kyperum-appearance-guild-'+${JSON.stringify(String(req.session.user.id))};
 var appearanceStatus=$('appearanceStatus');
 function appearanceMessage(text,type){appearanceStatus.textContent=text;appearanceStatus.className='alert '+(type==='err'?'':'gold');}
+function appearanceHsvToHex(h,s,v){var c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c,r=0,g=0,b=0;if(h<60){r=c;g=x;}else if(h<120){r=x;g=c;}else if(h<180){g=c;b=x;}else if(h<240){g=x;b=c;}else if(h<300){r=x;b=c;}else{r=c;b=x;}return '#'+[r,g,b].map(function(n){return Math.round((n+m)*255).toString(16).padStart(2,'0');}).join('').toUpperCase();}
+function appearanceHexToHsv(hex){var raw=String(hex||'').replace('#','');if(!/^[0-9a-f]{6}$/i.test(raw))return null;var r=parseInt(raw.slice(0,2),16)/255,g=parseInt(raw.slice(2,4),16)/255,b=parseInt(raw.slice(4,6),16)/255,max=Math.max(r,g,b),min=Math.min(r,g,b),delta=max-min,h=0;if(delta){if(max===r)h=60*(((g-b)/delta)%6);else if(max===g)h=60*((b-r)/delta+2);else h=60*((r-g)/delta+4);}if(h<0)h+=360;return {h:h,s:max?delta/max:0,v:max};}
+function setAppearanceColorFromPoint(event){var field=$('appearanceColorField'),rect=field.getBoundingClientRect(),x=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),y=Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height)),h=Number($('appearanceHue').value);$('appearanceColorMarker').style.left=(x*100)+'%';$('appearanceColorMarker').style.top=(y*100)+'%';$('appearancePanelColor').value=appearanceHsvToHex(h,x,1-y);updateAppearanceColorUI();}
+function updateAppearanceColorUI(){var hsv=appearanceHexToHsv($('appearancePanelColor').value);if(!hsv)return;$('appearanceHue').value=String(Math.round(hsv.h));$('appearanceColorField').style.background='linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl('+hsv.h+',100%,50%))';$('appearanceColorMarker').style.left=(hsv.s*100)+'%';$('appearanceColorMarker').style.top=((1-hsv.v)*100)+'%';$('appearanceColorSwatch').style.background=$('appearancePanelColor').value;$('appearancePanelColorPreview').style.borderLeftColor=$('appearancePanelColor').value;}
 function updateAppearancePreview(){
   var name=$('appearanceName').value.trim()||'Kyperum';
   $('appearanceNamePreview').textContent=name;
@@ -4631,7 +4642,7 @@ function updateAppearancePreview(){
   if(url){img.src=url;img.style.display='block';fallback.style.display='none';img.onerror=function(){img.style.display='none';fallback.style.display='grid';};}
   else{img.removeAttribute('src');img.style.display='none';fallback.style.display='grid';}
   var description=$('appearanceDescription').value.trim();
-  $('appearanceDescriptionPreview').textContent=description?'Server description: '+description:'';
+  $('appearanceDescriptionPreview').textContent=description?'Descripción del bot: '+description:'';
   $('appearanceDescriptionPreview').style.display=description?'block':'none';
   $('appearancePreviewCard').style.borderLeftColor='#2ecc71';
 }
@@ -4656,7 +4667,7 @@ async function loadAppearanceSettings(){
   $('appearancePanelColor').disabled=!enabled||!appearancePremium;
   $('appearanceDescription').disabled=!enabled;
   $('appearanceSave').disabled=!enabled;
-  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';$('appearancePanelColor').value='#2ecc71';appearanceImageData=null;$('appearanceImage').value='';$('appearanceImageName').textContent='Ninguna imagen seleccionada';
+  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';$('appearancePanelColor').value='#2ECC71';appearanceImageData=null;$('appearanceImage').value='';$('appearanceImageName').textContent='Ninguna imagen seleccionada';updateAppearanceColorUI();
   if(!id){updateAppearancePreview();return;}
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(id)),d=await r.json();
@@ -4664,7 +4675,8 @@ async function loadAppearanceSettings(){
     $('appearanceName').value=d.settings.name||'Kyperum';
     $('appearanceAvatar').value=d.settings.avatarUrl||'';
     $('appearanceDescription').value=d.settings.description||'';
-    if(appearancePremium)$('appearancePanelColor').value=d.settings.panelColor||'#2ecc71';
+    if(appearancePremium)$('appearancePanelColor').value=d.settings.panelColor||'#2ECC71';
+    updateAppearanceColorUI();
     updateAppearancePreview();
     appearanceMessage('Editando la identidad visual de '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
   }catch(e){appearanceMessage('No se pudo cargar la configuración de este servidor.','err');}
@@ -4672,7 +4684,14 @@ async function loadAppearanceSettings(){
 appearanceGuild.addEventListener('change',function(){try{if(appearanceGuild.value)sessionStorage.setItem(appearanceSelectionKey,appearanceGuild.value);else sessionStorage.removeItem(appearanceSelectionKey);}catch(e){}loadAppearanceSettings();});
 $('appearanceRefresh').addEventListener('click',loadAppearanceGuilds);
 $('appearanceUploadButton').addEventListener('click',function(){if(!this.disabled)$('appearanceImage').click();});
-['appearanceName','appearanceAvatar','appearanceDescription','appearancePanelColor'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
+['appearanceName','appearanceAvatar','appearanceDescription'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
+$('appearancePanelColor').addEventListener('input',function(){updateAppearanceColorUI();});
+$('appearancePanelColor').addEventListener('change',function(){if(!/^#[0-9a-f]{6}$/i.test(this.value))this.value='#2ECC71';updateAppearanceColorUI();});
+$('appearanceHue').addEventListener('input',function(){var hsv=appearanceHexToHsv($('appearancePanelColor').value)||{s:1,v:1};$('appearancePanelColor').value=appearanceHsvToHex(Number(this.value),hsv.s,hsv.v);updateAppearanceColorUI();});
+$('appearanceColorField').addEventListener('pointerdown',function(event){if(!appearancePremium)return;appearanceColorDragging=true;this.setPointerCapture(event.pointerId);setAppearanceColorFromPoint(event);});
+$('appearanceColorField').addEventListener('pointermove',function(event){if(appearanceColorDragging)setAppearanceColorFromPoint(event);});
+$('appearanceColorField').addEventListener('pointerup',function(){appearanceColorDragging=false;});
+$('appearanceColorField').addEventListener('keydown',function(event){if(!appearancePremium)return;var hsv=appearanceHexToHsv($('appearancePanelColor').value)||{h:145,s:1,v:1},step=event.shiftKey ? .1 : .02;if(event.key==='ArrowLeft')hsv.s=Math.max(0,hsv.s-step);else if(event.key==='ArrowRight')hsv.s=Math.min(1,hsv.s+step);else if(event.key==='ArrowUp')hsv.v=Math.min(1,hsv.v+step);else if(event.key==='ArrowDown')hsv.v=Math.max(0,hsv.v-step);else return;event.preventDefault();$('appearancePanelColor').value=appearanceHsvToHex(hsv.h,hsv.s,hsv.v);updateAppearanceColorUI();});
 $('appearanceImage').addEventListener('change',function(){
   var file=this.files&&this.files[0];appearanceImageData=null;if(!file){updateAppearancePreview();return;}
   if(file.size>1024*1024){appearanceMessage('La imagen debe pesar 1 MiB o menos.','err');this.value='';$('appearanceImageName').textContent='Ninguna imagen seleccionada';return;}
@@ -4683,7 +4702,7 @@ $('appearanceSave').addEventListener('click',async function(){
   if(!appearanceGuild.value)return;
   var payload={name:$('appearanceName').value.trim(),avatarUrl:$('appearanceAvatar').value.trim()};
   payload.description=$('appearanceDescription').value.trim();
-  if(appearancePremium)payload.panelColor=$('appearancePanelColor').value;
+  if(appearancePremium){if(!/^#[0-9a-f]{6}$/i.test($('appearancePanelColor').value)){appearanceMessage('Escribe un color HEX válido de seis dígitos.','err');$('appearancePanelColor').focus();return;}payload.panelColor=$('appearancePanelColor').value;}
   if(appearanceImageData)payload.avatarImage=appearanceImageData;
   $('appearanceSave').disabled=true;$('appearanceSave').textContent='Guardando…';
   try{
