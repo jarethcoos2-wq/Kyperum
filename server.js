@@ -788,6 +788,18 @@ function readScriptSource(script) {
   return null;
 }
 
+function getScriptAccessMode(script, botConfig = readBotConfig()) {
+  const mode = String(script?.accessMode || "").trim().toLowerCase();
+  if (mode === "free" || mode === "private") return mode;
+  const scriptId = String(script?.id || "");
+  const legacyFreeMode = scriptId && Object.values(botConfig || {}).some(g => g?.freeMode?.[scriptId] === true);
+  return legacyFreeMode ? "free" : "private";
+}
+
+function isScriptFree(script, botConfig = readBotConfig()) {
+  return getScriptAccessMode(script, botConfig) === "free";
+}
+
 // ==================== LUA OBFUSCATOR (KM-VM v7 — anti-static-analysis) ====================
 // Hardened vs pattern-matching tools (regex on 32-int arrays, static constants, header sigs).
 // - Keys never appear as plain {n,n,n,...} arrays — split into masked halves at runtime
@@ -2779,7 +2791,7 @@ app.get("/api/scripts", requireAuth, (req, res) => {
   res.json(
     db
       .filter((s) => s.ownerId === userId)
-      .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, createdAt: s.createdAt }))
+      .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, accessMode: getScriptAccessMode(s), createdAt: s.createdAt }))
   );
 });
 
@@ -2789,7 +2801,7 @@ app.get("/api/scripts/internal", requireInternalSecret, (req, res) => {
   const filtered = ownerId ? db.filter((s) => String(s.ownerId) === String(ownerId)) : db;
   res.json(
     filtered.map((s) => ({
-      id: s.id, name: s.name, enabled: s.enabled,
+      id: s.id, name: s.name, enabled: s.enabled, accessMode: getScriptAccessMode(s),
       ownerId: s.ownerId, ownerUsername: s.ownerUsername, guildId: s.guildId,
     }))
   );
@@ -2800,7 +2812,7 @@ app.get("/api/scripts/internal/:id", requireInternalSecret, (req, res) => {
   const script = db.find((s) => s.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   res.json({
-    id: script.id, name: script.name, enabled: script.enabled,
+    id: script.id, name: script.name, enabled: script.enabled, accessMode: getScriptAccessMode(script),
     ownerId: script.ownerId, ownerUsername: script.ownerUsername, guildId: script.guildId,
   });
 });
@@ -2816,6 +2828,7 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
     id: script.id,
     name: script.name,
     enabled: script.enabled,
+    accessMode: getScriptAccessMode(script),
     obfuscated: false,
     hasWebhook: !!readBotConfig().webhooks?.[script.id],
     source,
@@ -2889,6 +2902,8 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
   if (!source || typeof source !== "string") return res.status(400).json({ error: "Lua source is required" });
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
+  const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
+  if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
@@ -2915,6 +2930,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
 
   const script = {
     id, name: name.trim().slice(0, 100), filename, enabled: true,
+    accessMode,
     protected: true,
     obfuscated: false,
     ownerId: userId, ownerUsername: req.session.user.username,
@@ -2936,7 +2952,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   const base = getBaseUrl(req);
   res.json({
     success: true,
-    script: { id: script.id, name: script.name, enabled: script.enabled, createdAt: script.createdAt },
+    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: script.accessMode, createdAt: script.createdAt },
     loader: `${base}/api/loader/${id}.lua`,
   });
 });
@@ -2947,6 +2963,14 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   const script = db.find((x) => x.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
+
+  if (req.body.accessMode !== undefined) {
+    const accessMode = String(req.body.accessMode).trim().toLowerCase();
+    if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
+    script.accessMode = accessMode;
+  } else if (!script.accessMode) {
+    script.accessMode = getScriptAccessMode(script);
+  }
 
   const webhookAction = String(req.body.webhookAction || "keep");
   let nextWebhook = "";
@@ -2993,7 +3017,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
 
   res.json({
     success: true,
-    script: { id: script.id, name: script.name, enabled: script.enabled, updatedAt: script.updatedAt },
+    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: getScriptAccessMode(script), updatedAt: script.updatedAt },
   });
 });
 
@@ -3353,8 +3377,8 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = !!(botConfig[req.query.guildId]?.freeMode?.[scriptId]) ||
-    Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
+  const script = readDB().find(s => String(s.id) === String(scriptId));
+  const isFreeMode = script ? isScriptFree(script, botConfig) : false;
 
   if (isFreeMode) {
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: null, username: null });
@@ -3564,7 +3588,7 @@ app.get("/api/loader/:id.lua", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
+  const isFreeMode = isScriptFree(script, botConfig);
   const base = getBaseUrl(req);
 
   function kickPlayer(reason) {
@@ -3902,7 +3926,11 @@ app.post("/api/keys/sync", requireInternalSecret, async (req, res) => {
 app.get("/api/freemode/:guildId/:scriptId", requireInternalSecret, (req, res) => {
   const { guildId, scriptId } = req.params;
   const botConfig = readBotConfig();
-  res.json({ freeMode: botConfig[guildId]?.freeMode?.[scriptId] === true });
+  const script = readDB().find(s => String(s.id) === String(scriptId));
+  const freeMode = script
+    ? isScriptFree(script, botConfig)
+    : botConfig[guildId]?.freeMode?.[scriptId] === true;
+  res.json({ freeMode, accessMode: script ? getScriptAccessMode(script, botConfig) : (freeMode ? "free" : "private") });
 });
 
 app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
@@ -4132,6 +4160,7 @@ app.get("/api/public/statistics", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-22", title: "Acceso Free o Private por script", text: "Al crear o editar un script, ahora puedes elegir Free (público: cualquiera puede obtenerlo desde el panel de funciones o usar un loader copiado, sin key) o Private (requiere key, como antes). Private es el modo predeterminado; los scripts existentes conservan el acceso que ya tenían." },
     { date: "2026-12-22", title: "Entrega del loader más corta y sin OBF", text: "Se desactivó OBF en la entrega completa y multipart, y se retiraron sus controles y la vista previa del dashboard. El loader y las descargas por partes usan el mismo script, que sigue protegido en reposo y cifrado durante el transporte. La herramienta independiente de OBF se conserva." },
     { date: "2026-12-22", title: "Keys nuevas más cortas, sin invalidar las anteriores", text: "Las keys nuevas se generan con 24 caracteres alfanuméricos y aleatoriedad criptográfica. Las keys ya emitidas no se rotaron ni cambiaron; siguen aceptándose junto con las nuevas." },
     { date: "2026-12-22", title: "Compatibilidad OBF y diagnóstico del loader", text: "Se alineó el descifrado de los modos OBF y se mejoraron los mensajes de error cuando falla la carga. Estas mejoras de OBF siguen disponibles en la herramienta independiente; la entrega del loader ya no aplica OBF." },
@@ -4709,6 +4738,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
   const cards = scripts.map((s) => {
     const loaderUrl = `${base}/api/loader/${s.id}.lua`;
     const loaderCode = `loadstring(game:HttpGet("${loaderUrl}"))()`;
+    const accessMode = getScriptAccessMode(s);
     const upd = s.updatedAt ? fmtDate(s.updatedAt) : "-";
     return `
 <div class="sc">
@@ -4717,6 +4747,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <div>
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
+      <div class="sc-up">Access: ${accessMode === "free" ? "Free · public, no key" : "Private · key required"}</div>
       <div class="sc-up">Updated ${escapeHtml(upd)}</div>
     </div>
   </div>
@@ -4773,6 +4804,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <span id="fileName">No file selected</span>
     </div>
     <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
+    <label class="l" for="scriptAccessMode">Access mode</label>
+    <select id="scriptAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
+      <option value="private" selected>Private — key required</option>
+      <option value="free">Free — public, no key</option>
+    </select>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
@@ -4798,6 +4835,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <span id="editFileName">No file selected</span>
     </div>
     <textarea id="editSource" placeholder="Paste your Lua source here"></textarea>
+    <label class="l" for="editAccessMode">Access mode</label>
+    <select id="editAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
+      <option value="private">Private — key required</option>
+      <option value="free">Free — public, no key</option>
+    </select>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
       <input type="checkbox" id="editWebhookChange" style="width:18px;height:18px;accent-color:var(--gold)">
@@ -4840,12 +4883,13 @@ document.addEventListener('click',function(e){
 });
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
+  var accessMode=$('scriptAccessMode').value;
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -4871,6 +4915,7 @@ async function openEdit(id){
     var r=await fetch('/api/scripts/'+id+'/source');var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;$('editSource').value=d.source||'';
+    $('editAccessMode').value=d.accessMode||'private';
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){toast('Failed to load script source','err');closeEdit();}
 }
@@ -4885,7 +4930,8 @@ async function saveEdit(){
   try{
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var accessMode=$('editAccessMode').value;
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
