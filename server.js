@@ -3983,6 +3983,10 @@ app.get("/api/public/statistics", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-22", title: "OBF de entrega ampliado y configurable", text: "Los scripts pueden recibir OBF de entrega hasta 700 KiB (716.800 bytes). Al crear o editar un script ahora puedes elegir Kyperum Obf (recomendado), Light o Luau / Lua 5.1; el loader mantiene la salida correcta al descargar por partes." },
+    { date: "2026-12-22", title: "Planes y verificación de cuentas", text: "Se actualizaron los límites de scripts, paneles y OBF para Free, Premium y Plus. Las cuentas nuevas deben verificarse una vez; las personas que ya verificaron su cuenta no tienen que repetir el paso al volver." },
+    { date: "2026-12-22", title: "Nuevas páginas públicas", text: "Se añadieron apartados separados de Changelog y Statistics, con un historial de parches y contadores en vivo del bot y del loader." },
+    { date: "2026-12-22", title: "Acceso y comandos de Discord", text: "La respuesta de acceso restringido ahora explica cómo reclamar una key o pedir acceso y lleva al flujo de canje del panel de funciones. Se añadió /unwhitelist con selección de script y confirmación; también se retiraron /freemode y /resethwiduser." },
     { date: "2026-12-22", title: "Mejoras en comandos de acceso", text: "Se añadió la retirada de whitelist con selección de script y confirmación más clara; también se retiraron comandos obsoletos." },
     { date: "2026-12-22", title: "Correcciones de compatibilidad", text: "Se ajustó el comportamiento de paneles y claves vinculados a servidores de Discord, y se revirtió un cambio de alcance del loader para mantener el flujo anterior." },
     { date: "2026-12-22", title: "Estabilidad del panel", text: "Se corrigió la respuesta de confirmación de retirada de whitelist para que se muestre como embed." },
