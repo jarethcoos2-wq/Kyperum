@@ -1221,6 +1221,31 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   savePanel(guildId, scriptId, channel.id, ownerId);
 }
 
+async function restrictedAccessReply(interaction, scriptId, ownerId, expired = false) {
+  const scriptInfo = await fetchScriptById(scriptId);
+  const scriptName = scriptInfo?.name || "Script";
+  const panelTitle = interaction.message?.embeds?.[0]?.title || interaction.guild?.name || "Kyperum Panel";
+  const title = `Restricted access • ${scriptName} • ${panelTitle}`.slice(0, 256);
+  const description = [
+    expired ? "🔑 **Your key has expired.** Redeem a valid key below." : "🔑 **You have a key?** Redeem it using the button below.",
+    "📋 **You are on the whitelist?** Use **Get Script** in this panel to receive your loader.",
+    `❓ **No access?** Ask the creator <@${String(ownerId || "")}>.`,
+  ].join("\n\n");
+  const embed = new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(description)
+    .setColor(0xE74C3C)
+    .setFooter({ text: "Kyperum • Restricted access" });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel("Redeem Key")
+      .setEmoji("🔑")
+      .setStyle(ButtonStyle.Link)
+      .setURL(`${CONFIG.apiBase}/redeem`)
+  );
+  return interaction.editReply({ embeds: [embed], components: [row], allowedMentions: { parse: [] } }).catch(() => {});
+}
+
 // ==================== SMALL UI HELPER ====================
 function scriptSelectOptions(scripts) {
   return [...scripts].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 25).map(s =>
@@ -1609,11 +1634,8 @@ async function handleInteraction(interaction) {
           const activeKeys = matchingKeys.filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
           const validKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
 
-          if (!validKey && matchingKeys.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have a key for this script!" }).catch(() => {});
-          }
           if (!validKey) {
-            return interaction.editReply({ content: "❌ Your key has expired!" }).catch(() => {});
+            return restrictedAccessReply(interaction, scriptId, parts[1], matchingKeys.length > 0);
           }
 
           const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
