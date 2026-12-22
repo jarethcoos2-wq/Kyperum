@@ -115,11 +115,11 @@ async function getUsdExchangeRates() {
   return usdExchangeRateCache;
 }
 /** Script upload limits. Ultra = effectively unlimited */
-const SCRIPT_LIMIT = { free: 3, premium: 10, ultra: 999999 };
+const SCRIPT_LIMIT = { free: 5, premium: 15, ultra: 999999 };
 /** Panel limits (Discord /panel) */
-const PANEL_LIMIT = { free: 3, premium: 10, ultra: 999999 };
+const PANEL_LIMIT = { free: 5, premium: 15, ultra: 999999 };
 /** Standalone OBF tool limits */
-const OBF_LIMIT = { free: 5, premium: 15, ultra: 999999 };
+const OBF_LIMIT = { free: 10, premium: 20, ultra: 999999 };
 /** Max Lua source size in characters (~25MB). Keep under typical proxy/body limits. */
 const MAX_SOURCE_CHARS = 25 * 1024 * 1024;
 const OBF_USAGE_FILE = path.join(DATA_DIR, "obf_usage.json");
@@ -3967,7 +3967,7 @@ app.get("/pricing", (req, res) => {
     <div class="box faq">
       <h3>Questions</h3>
       <details><summary>Is the lifetime whitelist really free?</summary><p>Yes. Free accounts can whitelist users for any duration, including lifetime. The free limit is on scripts and panels, not on whitelist length.</p></details>
-      <details><summary>What happens when Premium expires?</summary><p>Your scripts keep working. You just can't upload new ones above the free limit, create more than 2 panels, or use paid-plan commands until you redeem another key.</p></details>
+      <details><summary>What happens when Premium expires?</summary><p>Your scripts keep working. You just can't upload new ones above the free limit of ${SCRIPT_LIMIT.free}, create more than ${PANEL_LIMIT.free} panels, or use paid-plan commands until you redeem another key.</p></details>
       <details><summary>Can I stack keys?</summary><p>Yes. Redeeming a key while Premium is active adds its duration to your current expiry. A lifetime key never expires.</p></details>
       <details><summary>Can I share a key?</summary><p>Each Premium key can be redeemed once, by one Discord account.</p></details>
     </div>
