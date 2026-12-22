@@ -1025,10 +1025,19 @@ const createExtras = function createExtras(ctx) {
         const removed = keys.length - remainingKeys.length;
         if (removed > 0) writeKeys(remainingKeys);
 
-        const result = removed > 0
-          ? `✅ Removed ${removed} access key(s) for <@${targetUserId}> from **${script.name}**.`
-          : `ℹ️ <@${targetUserId}> had no access keys for **${script.name}**.`;
-        await interaction.editReply({ content: result, components: [], allowedMentions: { parse: [] } }).catch(() => {});
+        if (removed > 0) {
+          const embed = new EmbedBuilder()
+            .setTitle("🚫 Whitelist")
+            .setDescription(`<@${targetUserId}> removed from the script **${script.name}**`)
+            .setColor(0xE74C3C);
+          await interaction.editReply({ embeds: [embed], content: "", components: [], allowedMentions: { parse: [] } }).catch(() => {});
+        } else {
+          await interaction.editReply({
+            content: `<@${targetUserId}> had no access keys for **${script.name}**.`,
+            components: [],
+            allowedMentions: { parse: [] }
+          }).catch(() => {});
+        }
         return true;
       }
 
