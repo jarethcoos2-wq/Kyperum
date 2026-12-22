@@ -147,53 +147,6 @@ function readConfig() {
   return storeCache.botconfig && typeof storeCache.botconfig === "object" ? storeCache.botconfig : {};
 }
 
-function applyGuildAppearance(embed, guildId, { includeDescription = true } = {}) {
-  if (!embed || !guildId) return embed;
-  const appearance = readConfig()[String(guildId)]?.appearance;
-  if (!appearance || typeof appearance !== "object") return embed;
-
-  const name = String(appearance.name || "").trim().slice(0, 80);
-  let iconURL = "";
-  try {
-    const url = new URL(String(appearance.avatarUrl || ""));
-    if (url.protocol === "https:") iconURL = url.toString();
-  } catch {}
-  if (name || iconURL) {
-    const author = { name: name || "Kyperum" };
-    if (iconURL) author.iconURL = iconURL;
-    if (typeof embed.setAuthor === "function") embed.setAuthor(author);
-    else embed.author = author;
-  }
-
-  const descriptionOwnerId = String(appearance.descriptionOwnerId || "");
-  const description = String(appearance.description || "").trim().slice(0, 500);
-  if (includeDescription && description) {
-    const fields = embed.data?.fields || embed.fields || [];
-    if (!fields.some(field => field.name === "Server description") && fields.length < 25) {
-      if (typeof embed.addFields === "function") embed.addFields({ name: "Server description", value: description });
-      else embed.fields = [...fields, { name: "Server description", value: description }];
-    }
-  }
-  return embed;
-}
-
-function brandInteractionEmbeds(interaction) {
-  const guildId = interaction?.guildId;
-  if (!guildId) return;
-  for (const method of ["reply", "editReply", "followUp", "update"]) {
-    const original = interaction[method];
-    if (typeof original !== "function") continue;
-    interaction[method] = function(options, ...args) {
-      if (options && typeof options === "object" && Array.isArray(options.embeds)) {
-        const isFunctionPanel = (interaction.message?.components || []).some(row =>
-          (row.components || []).some(component => String(component.customId || component.custom_id || "").startsWith("get_script:")));
-        options = { ...options, embeds: options.embeds.map(embed => applyGuildAppearance(embed, guildId, { includeDescription: !isFunctionPanel })) };
-      }
-      return original.call(this, options, ...args);
-    };
-  }
-}
-
 function writeConfig(data) {
   storeCache.botconfig = data && typeof data === "object" ? data : {};
   return queuePush("botconfig", storeCache.botconfig);
@@ -1290,9 +1243,6 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   const panelColorOwnerId = String(appearance.panelColorOwnerId || "");
   const panelColor = Number(appearance.panelColor);
   if (panelColorOwnerId && isPremiumLocal(panelColorOwnerId) && Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) embed.setColor(panelColor);
-  // Paneles de funciones conservan su texto propio; el color sigue siendo el único ajuste específico del panel.
-  applyGuildAppearance(embed, guildId, { includeDescription: false });
-
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
@@ -1506,7 +1456,6 @@ async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) 
     .setDescription(`**(10-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`)
     .setColor(0x2ECC71)
     .setFooter({ text: `Kyperum • ${script.name}` });
-  applyGuildAppearance(embed, channel.guildId);
   const message = await channel.send({ embeds: [embed] });
   const game = { messageId: message.id, channelId: channel.id, panelChannelId: String(panelInfo.channelId), scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
   cookieGames.set(message.id, game);
@@ -1517,14 +1466,12 @@ async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) 
     if (!cookieGames.has(message.id)) return clearInterval(timer);
     if (remaining > 0) {
       const countdownEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
-      applyGuildAppearance(countdownEmbed, channel.guildId);
       await message.edit({ embeds: [countdownEmbed] }).catch(() => {});
       return;
     }
     clearInterval(timer);
     game.ready = true;
     const readyEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
-    applyGuildAppearance(readyEmbed, channel.guildId);
     await message.edit({
       embeds: [readyEmbed],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookiegame:${message.id}`).setLabel("🍪").setEmoji("🍪").setStyle(ButtonStyle.Success))]
@@ -1568,7 +1515,6 @@ async function handleCookieGameClick(interaction) {
     const channel = await interaction.client.channels.fetch(game.channelId).catch(() => null);
     if (channel) {
       const resultEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**${interaction.user.username} ganó ${game.scriptName}**`).setColor(0x2ECC71).setFooter({ text: `Acceso: ${formatCookieDuration(game.durationMs)}` });
-      applyGuildAppearance(resultEmbed, interaction.guildId);
       await channel.messages.edit(messageId, {
         embeds: [resultEmbed],
         components: []
@@ -1605,7 +1551,6 @@ async function createCookieGameFromInteraction(interaction, script, durationMs) 
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
-  brandInteractionEmbeds(interaction);
   try {
     // ---- Acknowledge Discord within 3s (prevents "didn't respond in time") ----
     if (interaction.isButton()) {

@@ -2,6 +2,8 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const dns = require("dns").promises;
+const net = require("net");
 const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
@@ -2586,86 +2588,96 @@ app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
   });
 });
 
-async function refreshGuildBotAppearance(guildId, guildConfig, appearance) {
+async function applyGuildBotProfile(guildId, appearance, uploadedImage) {
   const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
-  if (!token) return { updated: 0, updatedPanels: 0, warning: "No se encontró el token del bot para actualizar la identidad visual en mensajes existentes." };
+  if (!token) return { success: false, error: "No se encontró el token del bot para actualizar su perfil." };
+  let avatarData = null;
+  try {
+    let imageBuffer;
+    let mime;
+    if (uploadedImage) {
+      imageBuffer = Buffer.from(uploadedImage.base64, "base64");
+      mime = uploadedImage.mime;
+    } else if (appearance.avatarUrl) {
+      const url = new URL(appearance.avatarUrl);
+      if (url.protocol !== "https:" || url.username || url.password) throw new Error("El avatar debe ser una imagen HTTPS válida.");
+      const addresses = await dns.lookup(url.hostname, { all: true, verbatim: true });
+      const isPublicAddress = address => {
+        const family = net.isIP(address);
+        if (family === 4) {
+          const octets = address.split(".").map(Number), a = octets[0], b = octets[1], c = octets[2];
+          return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
+            (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168) ) ||
+            (a === 192 && b === 0 && c === 2) || (a === 192 && b === 88 && c === 99) ||
+            (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113));
+        }
+        if (family === 6) return /^2[0-9a-f]{3}:|^3[0-9a-f]{3}:/i.test(address) && !/^2001:db8:/i.test(address);
+        return false;
+      };
+      if (!addresses.length || addresses.some(entry => !isPublicAddress(entry.address))) throw new Error("La URL del avatar no puede apuntar a una dirección privada.");
+      const response = await axios.get(url.toString(), { responseType: "arraybuffer", maxRedirects: 0, maxContentLength: 1024 * 1024, timeout: 8000 });
+      imageBuffer = Buffer.from(response.data);
+      mime = String(response.headers["content-type"] || "").split(";")[0].toLowerCase();
+    }
+    if (imageBuffer) {
+      const signatureOk = mime === "image/png" ? imageBuffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
+        : mime === "image/jpeg" ? imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 && imageBuffer[2] === 0xff
+        : mime === "image/webp" ? imageBuffer.toString("ascii", 0, 4) === "RIFF" && imageBuffer.toString("ascii", 8, 12) === "WEBP"
+        : mime === "image/gif" && imageBuffer.toString("ascii", 0, 4) === "GIF8";
+      if (!signatureOk) throw new Error("El archivo no es una imagen PNG, JPG, WebP o GIF válida.");
+      avatarData = `data:${mime};base64,${imageBuffer.toString("base64")}`;
+    }
+    const body = {
+      nick: String(appearance.name || "Kyperum").trim().slice(0, 32),
+      avatar: avatarData,
+      bio: String(appearance.description || "").trim() || null,
+    };
+    await axios.patch(`https://discord.com/api/v10/guilds/${guildId}/members/@me`, body, {
+      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" }, timeout: 12000,
+    });
+    return { success: true };
+  } catch (err) {
+    const detail = err.response?.data?.message || err.response?.data?.code || err.message;
+    return { success: false, error: `Discord no pudo actualizar el perfil del bot en este servidor: ${detail}` };
+  }
+}
+
+async function applyGuildFunctionPanelColor(guildId, guildConfig, color) {
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+  if (!token) return { updated: 0, warning: "El perfil del bot se actualizó, pero no se pudo actualizar el color de paneles existentes: falta el token del bot." };
   const panels = { ...(guildConfig.panels || {}) };
   if (!Object.keys(panels).length && guildConfig.panelScriptId && guildConfig.panelChannelId) {
-    panels[String(guildConfig.panelScriptId)] = {
-      channelId: guildConfig.panelChannelId,
-      ownerId: guildConfig.panelOwnerId,
-      messageId: guildConfig.panelMessageId || null,
-    };
+    panels[String(guildConfig.panelScriptId)] = { channelId: guildConfig.panelChannelId, ownerId: guildConfig.panelOwnerId, messageId: guildConfig.panelMessageId || null };
   }
-  const panelIds = new Set(Object.values(panels).map(panel => String(panel?.messageId || "")).filter(Boolean));
   let updated = 0;
-  let updatedPanels = 0;
   const warnings = [];
   const headers = { Authorization: `Bot ${token}` };
-  let botId = "";
-  try {
-    const me = await axios.get("https://discord.com/api/v10/users/@me", { headers, timeout: 7000 });
-    botId = String(me.data?.id || "");
-  } catch (err) {
-    return { updated, updatedPanels, warning: `No se pudo identificar el bot en Discord: ${err.response?.status || err.code || err.message}` };
-  }
-  try {
-    await axios.patch(`https://discord.com/api/v10/guilds/${guildId}/members/@me`, { nick: String(appearance.name || "Kyperum").slice(0, 32) }, {
-      headers: { ...headers, "Content-Type": "application/json" }, timeout: 7000,
-    });
-  } catch (err) {
-    warnings.push(`Discord no permitió cambiar el apodo del bot en este servidor (${err.response?.status || err.code || err.message}); los embeds todavía pueden mostrar el nombre personalizado.`);
-  }
-  try {
-    const channelsResponse = await axios.get(`https://discord.com/api/v10/guilds/${guildId}/channels`, { headers, timeout: 10000 });
-    const channels = (channelsResponse.data || []).filter(channel => [0, 5].includes(channel.type));
-    for (const channel of channels) {
-      try {
-        const response = await axios.get(`https://discord.com/api/v10/channels/${channel.id}/messages`, {
-          headers, params: { limit: 100 }, timeout: 10000,
-        });
-        for (const message of response.data || []) {
-          if (String(message.author?.id || "") !== botId || !Array.isArray(message.embeds) || !message.embeds.length) continue;
-          const hasPanelComponent = (message.components || []).some(row => (row.components || []).some(component =>
-            String(component.custom_id || "").startsWith("get_script:")));
-          if (hasPanelComponent) panelIds.add(String(message.id));
-          const embeds = message.embeds.map(oldEmbed => {
-            const embed = {};
-            for (const key of ["title", "description", "url", "timestamp", "fields", "image", "thumbnail", "footer"]) {
-              if (oldEmbed[key] !== undefined) embed[key] = oldEmbed[key];
-            }
-            const author = { name: String(appearance.name || "Kyperum").slice(0, 256) };
-            if (appearance.avatarUrl) author.icon_url = appearance.avatarUrl;
-            embed.author = author;
-            const fields = Array.isArray(embed.fields) ? embed.fields.filter(field => field.name !== "Server description") : [];
-            const description = String(appearance.description || "").trim().slice(0, 500);
-            const isFunctionPanel = panelIds.has(String(message.id));
-            if (!isFunctionPanel && description && fields.length < 25) fields.push({ name: "Server description", value: description });
-            if (fields.length) embed.fields = fields;
-            else delete embed.fields;
-            if (isFunctionPanel) {
-              embed.color = Number.isInteger(Number(appearance.panelColor)) ? Number(appearance.panelColor) : (oldEmbed.color || 0x2ECC71);
-            } else if (oldEmbed.color !== undefined) embed.color = oldEmbed.color;
-            return embed;
-          });
-          await axios.patch(`https://discord.com/api/v10/channels/${channel.id}/messages/${message.id}`, { embeds }, {
-            headers: { ...headers, "Content-Type": "application/json" }, timeout: 10000,
-          });
-          updated += 1;
-          if (panelIds.has(String(message.id))) updatedPanels += 1;
-          for (const panel of Object.values(panels)) {
-            if (String(panel?.channelId) === String(channel.id) &&
-                (String(panel?.messageId || "") === String(message.id) || hasPanelComponent)) panel.messageId = String(message.id);
-          }
-        }
-      } catch (err) {
-        warnings.push(`No se pudieron revisar mensajes del canal ${channel.name || channel.id}: ${err.response?.status || err.code || err.message}`);
+  for (const [scriptId, panel] of Object.entries(panels)) {
+    if (!panel?.channelId) continue;
+    try {
+      let message;
+      if (panel.messageId) {
+        const response = await axios.get(`https://discord.com/api/v10/channels/${panel.channelId}/messages/${panel.messageId}`, { headers, timeout: 7000 });
+        message = response.data;
+      } else {
+        const response = await axios.get(`https://discord.com/api/v10/channels/${panel.channelId}/messages`, { headers, params: { limit: 100 }, timeout: 7000 });
+        message = (response.data || []).find(candidate => (candidate.components || []).some(row =>
+          (row.components || []).some(component => String(component.custom_id || "").startsWith(`get_script:${panel.ownerId}:`) && String(component.custom_id).endsWith(`:${scriptId}`))));
+        if (message) panel.messageId = String(message.id);
       }
+      const isPanel = (message?.components || []).some(row => (row.components || []).some(component =>
+        String(component.custom_id || "").startsWith("get_script:") && String(component.custom_id).endsWith(`:${scriptId}`)));
+      if (!message || !isPanel || !Array.isArray(message.embeds) || !message.embeds.length) continue;
+      const embeds = message.embeds.map(embed => ({ ...embed, color }));
+      await axios.patch(`https://discord.com/api/v10/channels/${panel.channelId}/messages/${message.id}`, { embeds }, {
+        headers: { ...headers, "Content-Type": "application/json" }, timeout: 7000,
+      });
+      updated += 1;
+    } catch (err) {
+      warnings.push(`No se pudo actualizar el color de un panel existente (${err.response?.status || err.code || err.message}).`);
     }
-  } catch (err) {
-    warnings.push(`No se pudieron obtener los canales del servidor para aplicar la identidad visual: ${err.response?.status || err.code || err.message}`);
   }
-  return { updated, updatedPanels, panels, warning: warnings.length ? warnings.join(" ") : null };
+  return { updated, panels, warning: warnings.length ? warnings.join(" ") : null };
 }
 
 app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
@@ -2681,7 +2693,7 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   const previous = guildConfig.appearance && typeof guildConfig.appearance === "object" ? guildConfig.appearance : {};
   const name = String(req.body?.name || "").trim();
   const avatarUrl = String(req.body?.avatarUrl || "").trim();
-  if (!name || name.length > 80) return res.status(400).json({ error: "Name must contain 1–80 characters." });
+  if (!name || name.length > 32) return res.status(400).json({ error: "El apodo del bot debe tener entre 1 y 32 caracteres." });
   if (avatarUrl) {
     if (avatarUrl.length > 1000) return res.status(400).json({ error: "Avatar URL is too long." });
     try {
@@ -2694,7 +2706,7 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
 
   const premium = isPremium(req.session.user.id);
   const description = String(req.body?.description || "").trim();
-  if (description.length > 500) return res.status(400).json({ error: "Description must be 500 characters or fewer." });
+  if (description.length > 190) return res.status(400).json({ error: "La bio del bot debe tener 190 caracteres o menos." });
 
   let panelColor = Number(previous.panelColor);
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "panelColor")) {
@@ -2745,18 +2757,20 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   appearance.descriptionOwnerId = description ? String(req.session.user.id) : null;
   all[guildId] = { ...guildConfig, appearance };
   await writeBotConfig(all);
-  const sync = await refreshGuildBotAppearance(guildId, all[guildId], appearance);
-  if (sync.updated || sync.updatedPanels) {
-    const latest = readBotConfig();
-    if (latest[guildId]?.panels) {
-      for (const [scriptId, panel] of Object.entries(latest[guildId].panels)) {
-        const updatedPanel = sync.panels?.[scriptId];
-        if (updatedPanel?.messageId) panel.messageId = updatedPanel.messageId;
-      }
-      await writeBotConfig(latest);
+  const retainedImage = !uploadedImage && avatarUrl && avatarUrl === previous.avatarUrl && previous.avatarImageBase64
+    ? { mime: previous.avatarImageMime, base64: previous.avatarImageBase64 }
+    : null;
+  const applied = await applyGuildBotProfile(guildId, appearance, uploadedImage || retainedImage);
+  const colorSync = Object.prototype.hasOwnProperty.call(req.body || {}, "panelColor")
+    ? await applyGuildFunctionPanelColor(guildId, all[guildId], panelColor)
+    : { updated: 0, panels: null, warning: null };
+  if (colorSync.panels && all[guildId].panels) {
+    for (const [scriptId, panel] of Object.entries(all[guildId].panels)) {
+      if (colorSync.panels[scriptId]?.messageId) panel.messageId = colorSync.panels[scriptId].messageId;
     }
+    await writeBotConfig(all);
   }
-  res.json({ success: true, updatedBotEmbeds: sync.updated, updatedPanels: sync.updatedPanels, warning: sync.warning, settings: { name, avatarUrl: appearance.avatarUrl, description, panelColor: premium && Number.isInteger(appearance.panelColor) ? `#${Number(appearance.panelColor).toString(16).padStart(6, "0")}` : "" }, premium });
+  res.status(applied.success ? 200 : 502).json({ success: applied.success, error: applied.error || null, updatedPanels: colorSync.updated, warning: colorSync.warning, settings: { name, avatarUrl: appearance.avatarUrl, description, panelColor: premium && Number.isInteger(appearance.panelColor) ? `#${Number(appearance.panelColor).toString(16).padStart(6, "0")}` : "" }, premium });
 });
 
 // ==================== API SCRIPTS ====================
@@ -4575,17 +4589,17 @@ app.get("/appearance", requireAuth, (req, res) => {
         <select id="appearanceGuild" style="width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:14px 15px;font-size:14px">
           <option value="">Selecciona un servidor…</option>
         </select>
-        <label for="appearanceName"><b>Nombre para los embeds</b> <span class="badge free">Gratis + Premium</span></label>
-        <input id="appearanceName" maxlength="80" placeholder="Kyperum" disabled>
-        <label for="appearanceAvatar"><b>URL de imagen de perfil</b> <span class="badge free">Gratis + Premium</span></label>
+        <label for="appearanceName"><b>Apodo del bot en este servidor</b> <span class="badge free">Gratis</span></label>
+        <input id="appearanceName" maxlength="32" placeholder="Kyperum" disabled>
+        <label for="appearanceAvatar"><b>URL del avatar del bot</b> <span class="badge free">Gratis</span></label>
         <input id="appearanceAvatar" type="url" maxlength="1000" placeholder="https://…" disabled>
-        <label for="appearanceImage"><b>O sube una imagen</b> <span style="color:var(--mute);font-size:12px">PNG, JPG, WebP o GIF · máximo 1 MiB</span></label>
+        <label for="appearanceImage"><b>O sube el avatar del bot</b> <span style="color:var(--mute);font-size:12px">PNG, JPG, WebP o GIF · máximo 1 MiB</span></label>
         <input id="appearanceImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" disabled>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <button class="btn btn-ghost btn-sm" id="appearanceUploadButton" type="button" disabled>Subir imagen</button>
           <span id="appearanceImageName" style="color:var(--mute);font-size:12px">Ninguna imagen seleccionada</span>
         </div>
-        <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego «Guardar identidad visual» para aplicarlo solo al servidor seleccionado.</p>
+        <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego aplica el perfil para cambiar el avatar del bot solo en el servidor seleccionado.</p>
         <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
         <div style="display:grid;grid-template-columns:minmax(180px,1fr) 130px;gap:14px;align-items:start;max-width:520px">
           <div id="appearanceColorField" role="slider" aria-label="Saturación y brillo del color" aria-valuetext="Color seleccionado" tabindex="0" style="height:150px;border-radius:10px;position:relative;cursor:crosshair;touch-action:none;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(145,100%,50%));border:1px solid var(--line2);${premium ? "" : "opacity:.5;pointer-events:none"}"><span id="appearanceColorMarker" style="position:absolute;left:100%;top:0;width:14px;height:14px;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px #000;transform:translate(-50%,-50%);pointer-events:none"></span></div>
@@ -4593,31 +4607,28 @@ app.get("/appearance", requireAuth, (req, res) => {
         </div>
         <p id="appearancePanelColorHint" style="margin:-4px 0 0;color:var(--mute);font-size:12px">${premium ? "Arrastra para ajustar el tono y la intensidad, o escribe un hexadecimal. Solo cambia el color del embed del panel." : "Se requiere Premium o Premium Plus para cambiar este color del panel."}</p>
         <div id="appearancePanelColorPreview" style="border-left:4px solid #2ecc71;background:#313338;border-radius:7px;padding:12px 14px;color:#dbdee1;font-size:13px">Vista del color del embed del panel de funciones</div>
-        <label for="appearanceDescription"><b>Descripción visual del bot</b> <span class="badge free">Gratis</span></label>
-        <textarea id="appearanceDescription" maxlength="500" placeholder="Descripción breve para los embeds del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
-        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">Gratis. Se mostrará en los embeds del bot solo en este servidor.</p>
+        <label for="appearanceDescription"><b>Bio del bot en este servidor</b> <span class="badge free">Gratis</span></label>
+        <textarea id="appearanceDescription" maxlength="190" placeholder="Descripción breve del bot en este servidor…" style="min-height:110px;resize:vertical" disabled></textarea>
+        <p id="appearanceDescriptionHint" style="margin:-6px 0 0;color:var(--mute);font-size:12px">Gratis. Discord la mostrará en el perfil del bot solo en este servidor.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button class="btn btn-gold" id="appearanceSave" disabled>Aplicar identidad visual del bot</button>
+          <button class="btn btn-gold" id="appearanceSave" disabled>Aplicar perfil del bot</button>
           <a class="btn btn-ghost" href="/redeem">Ver planes</a>
         </div>
       </div>
     </section>
     <aside class="box" style="padding:24px">
-      <h3>Vista previa de la identidad del bot</h3>
-      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Así se verán el nombre, la imagen y la descripción del bot en sus embeds de este servidor.</p>
-      <div id="appearancePreviewCard" style="border-left:4px solid #2ecc71;background:#313338;border-radius:8px;padding:16px;min-height:160px;color:#dbdee1">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-          <div id="appearanceAvatarFallback" style="width:24px;height:24px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-size:12px;font-weight:800;color:#101010">K</div>
-          <img id="appearanceAvatarPreview" alt="Imagen del bot en el embed" style="display:none;width:24px;height:24px;border-radius:50%;object-fit:cover">
-          <b id="appearanceNamePreview" style="font-size:14px">Kyperum</b><span style="font-size:11px;color:#949ba4">APP</span>
+      <h3>Vista previa del perfil del bot</h3>
+      <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Esto representa el perfil de Kyperum como miembro del servidor seleccionado, no un embed.</p>
+      <div id="appearancePreviewCard" style="background:#2b2d31;border-radius:12px;padding:18px;min-height:160px;color:#dbdee1">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+          <div id="appearanceAvatarFallback" style="width:52px;height:52px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-size:20px;font-weight:800;color:#101010">K</div>
+          <img id="appearanceAvatarPreview" alt="Avatar del bot en este servidor" style="display:none;width:52px;height:52px;border-radius:50%;object-fit:cover">
+          <div><b id="appearanceNamePreview" style="font-size:16px">Kyperum</b><span style="margin-left:6px;border-radius:4px;background:#5865f2;color:#fff;padding:2px 5px;font-size:10px">BOT</span><div style="color:#949ba4;font-size:12px;margin-top:3px">Perfil del miembro</div></div>
         </div>
-        <b style="display:block;font-size:16px;color:#fff;margin-bottom:6px">Mensaje del bot</b>
-        <div style="font-size:14px;line-height:1.45">Los mensajes y respuestas del bot usarán esta identidad visual.</div>
-        <div id="appearanceDescriptionPreview" style="display:none;margin-top:9px;color:#c7c2cc;font-size:13px;line-height:1.5"></div>
-        <div style="margin-top:12px;color:#949ba4;font-size:11px">Identidad visual del bot · solo este servidor</div>
+        <div style="font-size:12px;color:#b5bac1;font-weight:700;margin-bottom:5px">BIO</div>
+        <div id="appearanceDescriptionPreview" style="color:#dbdee1;font-size:13px;line-height:1.5">La bio del bot aparecerá aquí.</div>
       </div>
-      <p style="color:var(--mute);font-size:12px;margin:12px 0 0">La imagen personalizada se muestra en los embeds del bot. Discord mantiene una sola foto de perfil global para la cuenta del bot; no permite un avatar de perfil distinto por servidor.</p>
-      <p style="color:var(--mute);font-size:12px;margin:8px 0 0">Al aplicar, también se actualizan los embeds recientes del bot (hasta 100 mensajes por canal); los mensajes nuevos usarán esta apariencia.</p>
+      <p style="color:var(--mute);font-size:12px;margin:12px 0 0">El apodo, avatar y bio se actualizan en el perfil real del bot dentro de este servidor; no cambian su perfil global ni sus embeds.</p>
       <div class="alert gold" style="margin:18px 0 0;font-size:12px">Solo aparecen servidores que puedes administrar y donde Kyperum está instalado.</div>
     </aside>
   </div>
@@ -4642,9 +4653,7 @@ function updateAppearancePreview(){
   if(url){img.src=url;img.style.display='block';fallback.style.display='none';img.onerror=function(){img.style.display='none';fallback.style.display='grid';};}
   else{img.removeAttribute('src');img.style.display='none';fallback.style.display='grid';}
   var description=$('appearanceDescription').value.trim();
-  $('appearanceDescriptionPreview').textContent=description?'Descripción del bot: '+description:'';
-  $('appearanceDescriptionPreview').style.display=description?'block':'none';
-  $('appearancePreviewCard').style.borderLeftColor='#2ecc71';
+  $('appearanceDescriptionPreview').textContent=description||'La bio del bot aparecerá aquí.';
 }
 async function loadAppearanceGuilds(){
   try{
@@ -4707,13 +4716,13 @@ $('appearanceSave').addEventListener('click',async function(){
   $('appearanceSave').disabled=true;$('appearanceSave').textContent='Guardando…';
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(appearanceGuild.value),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();
-    if(!r.ok){appearanceMessage(d.error||'No se pudo guardar la identidad visual.','err');return;}
-    var updatedCount=Number(d.updatedBotEmbeds||0),panelCount=Number(d.updatedPanels||0);
-    appearanceMessage('Identidad del bot aplicada. '+updatedCount+' embed(s) existente(s) del bot actualizado(s) en este servidor.'+(panelCount?' Color del panel aplicado a '+panelCount+' panel(es).':'')+(d.warning?' '+d.warning:''),'ok');
-    toast('Identidad visual aplicada','ok');
+    if(!r.ok||!d.success){appearanceMessage(d.error||'Discord no pudo actualizar el perfil del bot.','err');return;}
+    var panelCount=Number(d.updatedPanels||0);
+    appearanceMessage('Perfil real del bot actualizado solo en este servidor.'+(appearancePremium?(panelCount?' Color del embed actualizado en '+panelCount+' panel(es).':' El color quedó guardado para los próximos paneles.'):'')+(d.warning?' '+d.warning:''),'ok');
+    toast('Perfil del bot aplicado','ok');
     await loadAppearanceSettings();
   }catch(e){appearanceMessage('No se pudo guardar la identidad visual.','err');}
-  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Aplicar identidad visual del bot';}
+  finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Aplicar perfil del bot';}
 });
 loadAppearanceGuilds();`;
   res.send(page({ req, title: "Kyperum — Server Appearance", active: "appearance", body, script }));
