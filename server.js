@@ -2950,7 +2950,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   res.json({
     success: true,
     script: { id: script.id, name: script.name, enabled: script.enabled, createdAt: script.createdAt },
-    loader: `${base}/api/loader/${id}.lua`,
+    loader: `${base}/api/loader/${id}.lua?raw=1`,
   });
 });
 
@@ -3809,7 +3809,7 @@ ${sourceCode}`;
     // ----- Full loader bootstrap -----
     // Public format (no ?key= in the URL):
     //   script_key = "KEY"
-    //   loadstring(game:HttpGet(".../api/loader/ID.lua"))()
+    //   loadstring(game:HttpGet(".../api/loader/ID.lua?raw=1"))()
     // Bootstrap resolves script_key from getgenv/_G at runtime and checks HWID.
     if (!isFreeMode && providedKey) {
       const auth = validateKey(providedKey);
@@ -3841,10 +3841,10 @@ ${sourceCode}`;
   }
 
   const loaderDisplay = isFreeMode
-    ? `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
+    ? `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua?raw=1"))()`
     : userScriptKey
-      ? `script_key="${userScriptKey}"\\nloadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
-      : `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`;
+      ? `script_key="${userScriptKey}"\\nloadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua?raw=1"))()`
+      : `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua?raw=1"))()`;
 
   return res.status(200).send(page({
     req, title: `Kyperum • ${script.name}`, active: "", bare: true,
@@ -3861,7 +3861,7 @@ ${sourceCode}`;
 
 // ==================== FILES LOADER (redirect) ====================
 app.get("/files/loaders/:id.lua", (req, res) => {
-  res.redirect(`/api/loader/${req.params.id}.lua`);
+  res.redirect(`/api/loader/${req.params.id}.lua?raw=1`);
 });
 
 // ==================== FREEMODE ====================
@@ -4227,7 +4227,7 @@ app.get("/", (req, res) => {
       <div class="term-body">
         <span class="ln"><span class="c">-- what your buyer runs</span></span>
         <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
-        <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua"</span>))()</span>
+        <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua?raw=1"</span>))()</span>
         <span class="ln"><span class="c">-- server side</span></span>
         <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
         <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
@@ -4746,7 +4746,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     : "Free plan";
 
   const cards = scripts.map((s) => {
-    const loaderUrl = `${base}/api/loader/${s.id}.lua`;
+    const loaderUrl = `${base}/api/loader/${s.id}.lua?raw=1`;
     const loaderCode = `loadstring(game:HttpGet("${loaderUrl}"))()`;
     const upd = s.updatedAt ? fmtDate(s.updatedAt) : "-";
     return `
@@ -5039,7 +5039,7 @@ app.get("/admin/sources", isAdmin, (req, res) => {
             <div class="src-act">
               <button class="btn btn-ghost btn-sm" onclick="viewSource('${s.id}', this)">View Source</button>
               <a class="btn btn-ghost btn-sm" href="/api/scripts/${s.id}/source/admin/download" download>Download</a>
-              <button class="btn btn-ghost btn-sm" onclick="copyLoader('${escapeHtml(base)}/api/loader/${s.id}.lua')">Loader</button>
+              <button class="btn btn-ghost btn-sm" onclick="copyLoader('${escapeHtml(base)}/api/loader/${s.id}.lua?raw=1')">Loader</button>
             </div>
           </div>
           <pre id="src-${s.id}" class="code src-pre" style="display:none"></pre>
