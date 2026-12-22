@@ -4479,7 +4479,7 @@ app.get("/appearance", requireAuth, (req, res) => {
 <main class="wrap" style="padding-bottom:40px">
   <div class="page-head" style="padding-bottom:12px">
     <h1>Identidad del bot por servidor</h1>
-    <p>Selecciona un servidor donde Kyperum esté conectado. El nombre, el icono y la descripción configurados aquí se aplican solo a los embeds de ese servidor; no cambian el perfil global del bot.</p>
+    <p>Selecciona el servidor que quieres personalizar. El nombre, la imagen, la descripción y el color se guardan y se muestran solo en ese servidor; no cambian la identidad de Kyperum en otros servidores ni el perfil global del bot.</p>
   </div>
   <div id="appearanceStatus" class="alert gold" role="status" aria-live="polite">Cargando servidores donde tienes permisos y Kyperum está instalado…</div>
   <div class="appearance-grid" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:20px;align-items:start">
@@ -4498,8 +4498,12 @@ app.get("/appearance", requireAuth, (req, res) => {
         <label for="appearanceAvatar"><b>URL de imagen de perfil</b> <span class="badge free">Gratis + Premium</span></label>
         <input id="appearanceAvatar" type="url" maxlength="1000" placeholder="https://…" disabled>
         <label for="appearanceImage"><b>O sube una imagen</b> <span style="color:var(--mute);font-size:12px">PNG, JPG, WebP o GIF · máximo 1 MiB</span></label>
-        <input id="appearanceImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled>
-        <p style="margin:0;color:var(--mute);font-size:12px">La imagen aparecerá como icono del autor en los embeds; no cambia el perfil global del bot.</p>
+        <input id="appearanceImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" disabled>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" id="appearanceUploadButton" type="button" disabled>Subir imagen</button>
+          <span id="appearanceImageName" style="color:var(--mute);font-size:12px">Ninguna imagen seleccionada</span>
+        </div>
+        <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego «Guardar identidad visual» para aplicarlo solo al servidor seleccionado.</p>
         <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
         <div style="display:flex;gap:12px;align-items:center"><input id="appearancePanelColor" type="color" value="#2ecc71" style="width:62px;height:46px;padding:4px" ${premium ? "" : "disabled"}><span id="appearancePanelColorHint" style="color:var(--mute);font-size:12px">${premium ? "El color se aplicará al crear el próximo panel." : "Se requiere Premium o Premium Plus para cambiar este color."}</span></div>
         <label for="appearanceDescription"><b>Descripción del servidor</b> <span class="badge prem">Premium Plus</span></label>
@@ -4564,10 +4568,11 @@ async function loadAppearanceSettings(){
   var id=appearanceGuild.value,enabled=!!id;
   $('appearanceName').disabled=!enabled;$('appearanceAvatar').disabled=!enabled;
   $('appearanceImage').disabled=!enabled;
+  $('appearanceUploadButton').disabled=!enabled;
   $('appearancePanelColor').disabled=!enabled||!appearancePremium;
   $('appearanceDescription').disabled=!enabled||!appearanceUltra;
   $('appearanceSave').disabled=!enabled;
-  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';appearanceImageData=null;$('appearanceImage').value='';
+  $('appearanceName').value='';$('appearanceAvatar').value='';$('appearanceDescription').value='';$('appearancePanelColor').value='#2ecc71';appearanceImageData=null;$('appearanceImage').value='';$('appearanceImageName').textContent='Ninguna imagen seleccionada';
   if(!id){updateAppearancePreview();return;}
   try{
     var r=await fetch('/api/appearance/'+encodeURIComponent(id)),d=await r.json();
@@ -4575,17 +4580,19 @@ async function loadAppearanceSettings(){
     $('appearanceName').value=d.settings.name||'Kyperum';
     $('appearanceAvatar').value=d.settings.avatarUrl||'';
     if(appearanceUltra)$('appearanceDescription').value=d.settings.description||'';
-    if(appearancePremium&&d.settings.panelColor)$('appearancePanelColor').value=d.settings.panelColor;
+    if(appearancePremium)$('appearancePanelColor').value=d.settings.panelColor||'#2ecc71';
     updateAppearancePreview();
     appearanceMessage('Editando la identidad visual de '+appearanceGuild.options[appearanceGuild.selectedIndex].text+'.','ok');
   }catch(e){appearanceMessage('No se pudo cargar la configuración de este servidor.','err');}
 }
 appearanceGuild.addEventListener('change',function(){try{if(appearanceGuild.value)sessionStorage.setItem(appearanceSelectionKey,appearanceGuild.value);else sessionStorage.removeItem(appearanceSelectionKey);}catch(e){}loadAppearanceSettings();});
 $('appearanceRefresh').addEventListener('click',loadAppearanceGuilds);
+$('appearanceUploadButton').addEventListener('click',function(){if(!this.disabled)$('appearanceImage').click();});
 ['appearanceName','appearanceAvatar','appearanceDescription','appearancePanelColor'].forEach(function(id){$(id).addEventListener('input',updateAppearancePreview);});
 $('appearanceImage').addEventListener('change',function(){
   var file=this.files&&this.files[0];appearanceImageData=null;if(!file){updateAppearancePreview();return;}
-  if(file.size>1024*1024){appearanceMessage('La imagen debe pesar 1 MiB o menos.','err');this.value='';return;}
+  if(file.size>1024*1024){appearanceMessage('La imagen debe pesar 1 MiB o menos.','err');this.value='';$('appearanceImageName').textContent='Ninguna imagen seleccionada';return;}
+  $('appearanceImageName').textContent=file.name;
   var reader=new FileReader();reader.onload=function(){appearanceImageData=String(reader.result||'');$('appearanceAvatarPreview').src=appearanceImageData;$('appearanceAvatarPreview').style.display='block';$('appearanceAvatarFallback').style.display='none';};reader.onerror=function(){appearanceMessage('No se pudo leer la imagen.','err');};reader.readAsDataURL(file);
 });
 $('appearanceSave').addEventListener('click',async function(){
