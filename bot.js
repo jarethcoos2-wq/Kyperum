@@ -663,7 +663,7 @@ const createExtras = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
     readKeys, writeKeys, readConfig,
-    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
+    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
     generateKey, parseDuration, formatDuration, describeAxiosError
   } = ctx;
 
@@ -689,6 +689,11 @@ const createExtras = function createExtras(ctx) {
           .setDescription("Number of keys (1-20, default 1)")
           .setMinValue(1).setMaxValue(20)
           .setRequired(false))
+      .toJSON(),
+    new SlashCommandBuilder()
+      .setName("unwhitelist")
+      .setDescription("Remove a user's access to one of your scripts")
+      .addUserOption(o => o.setName("user").setDescription("User to remove access from").setRequired(true))
       .toJSON()
   ];
 
@@ -949,6 +954,84 @@ const createExtras = function createExtras(ctx) {
         return true;
       }
 
+      // ---------- /unwhitelist ----------
+      if (interaction.isChatInputCommand() && interaction.commandName === "unwhitelist") {
+        if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) {
+          await interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+          return true;
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+
+        const targetUser = interaction.options.getUser("user", true);
+        let candidates = (await getScriptsByOwner(interaction.user.id)).filter(s => scriptHasPanel(s.id));
+        if (candidates.length === 0) {
+          const panel = getGuildPanelScript(interaction.guildId);
+          if (panel?.scriptId && scriptHasPanel(panel.scriptId)) {
+            const info = await fetchScriptById(panel.scriptId);
+            if (info) candidates = [info];
+          }
+        }
+        if (candidates.length === 0) {
+          await interaction.editReply({
+            content: "❌ No scripts with a panel found. Set up a panel before using `/unwhitelist`."
+          }).catch(() => {});
+          return true;
+        }
+
+        const select = new StringSelectMenuBuilder()
+          .setCustomId(`unwhitelist_pick:${interaction.user.id}:${targetUser.id}`)
+          .setPlaceholder("Select the script...")
+          .addOptions(scriptOptions(candidates));
+        await interaction.editReply({
+          content: `Select the script from which <@${targetUser.id}> should lose access:`,
+          components: [new ActionRowBuilder().addComponents(select)],
+          allowedMentions: { parse: [] }
+        }).catch(() => {});
+        return true;
+      }
+
+      // ---------- /unwhitelist script picker ----------
+      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("unwhitelist_pick:")) {
+        await interaction.deferUpdate().catch(() => {});
+        if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) {
+          await interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+          return true;
+        }
+
+        const [, invokerId, targetUserId] = interaction.customId.split(":");
+        if (String(interaction.user.id) !== String(invokerId)) {
+          await interaction.editReply({ content: "❌ This selector belongs to another user. Run `/unwhitelist` yourself.", components: [] }).catch(() => {});
+          return true;
+        }
+        const scriptId = interaction.values[0];
+        let allowedScripts = (await getScriptsByOwner(invokerId)).filter(s => scriptHasPanel(s.id));
+        if (allowedScripts.length === 0) {
+          const panel = getGuildPanelScript(interaction.guildId);
+          if (panel?.scriptId && scriptHasPanel(panel.scriptId)) {
+            const info = await fetchScriptById(panel.scriptId);
+            if (info) allowedScripts = [info];
+          }
+        }
+        const script = allowedScripts.find(s => String(s.id) === String(scriptId));
+        if (!script) {
+          await interaction.editReply({ content: "❌ Script not found or not permitted.", components: [] }).catch(() => {});
+          return true;
+        }
+
+        const keys = readKeys();
+        const remainingKeys = keys.filter(k =>
+          !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId))
+        );
+        const removed = keys.length - remainingKeys.length;
+        if (removed > 0) writeKeys(remainingKeys);
+
+        const result = removed > 0
+          ? `✅ Removed ${removed} access key(s) for <@${targetUserId}> from **${script.name}**.`
+          : `ℹ️ <@${targetUserId}> had no access keys for **${script.name}**.`;
+        await interaction.editReply({ content: result, components: [], allowedMentions: { parse: [] } }).catch(() => {});
+        return true;
+      }
+
       // ---------- dropdown pilih script untuk /whitelist ----------
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("whitelist_pick:")) {
         await interaction.deferUpdate().catch(() => {});
@@ -1000,7 +1083,7 @@ const createExtras = function createExtras(ctx) {
 const extras = createExtras({
   CONFIG, OWNER_ID, internalHeaders,
   readKeys, writeKeys, readConfig,
-  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
+  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
 
