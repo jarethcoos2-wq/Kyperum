@@ -167,7 +167,7 @@ function applyGuildAppearance(embed, guildId) {
 
   const descriptionOwnerId = String(appearance.descriptionOwnerId || "");
   const description = String(appearance.description || "").trim().slice(0, 500);
-  if (description && descriptionOwnerId && isUltraLocal(descriptionOwnerId)) {
+  if (description) {
     const fields = embed.data?.fields || embed.fields || [];
     if (!fields.some(field => field.name === "Server description") && fields.length < 25) {
       if (typeof embed.addFields === "function") embed.addFields({ name: "Server description", value: description });
@@ -510,13 +510,14 @@ function scriptHasPanel(scriptId) {
 }
 
 /** Save / update a panel for a script in a guild */
-function savePanel(guildId, scriptId, channelId, ownerId) {
+function savePanel(guildId, scriptId, channelId, ownerId, messageId) {
   const cfg = readConfig();
   if (!cfg[guildId]) cfg[guildId] = {};
   if (!cfg[guildId].panels) cfg[guildId].panels = {};
   cfg[guildId].panels[scriptId] = {
     channelId: String(channelId),
     ownerId: String(ownerId),
+    messageId: messageId ? String(messageId) : null,
     updatedAt: new Date().toISOString()
   };
   // Keep legacy fields in sync with the latest panel (backwards compatible)
@@ -1301,8 +1302,8 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
   );
 
-  await channel.send({ embeds: [embed], components: [row1, row2, row3] });
-  savePanel(guildId, scriptId, channel.id, ownerId);
+  const message = await channel.send({ embeds: [embed], components: [row1, row2, row3] });
+  savePanel(guildId, scriptId, channel.id, ownerId, message.id);
 }
 
 async function restrictedAccessReply(interaction, ownerId, expired = false) {
