@@ -513,7 +513,7 @@ async function upsertDiscordUser(discordUser) {
   );
 
   const row = await pool.query(
-    `SELECT selected_bot, preferred_language, preferred_country FROM users WHERE discord_id = $1`,
+    `SELECT selected_bot, preferred_language, preferred_country, verified_at FROM users WHERE discord_id = $1`,
     [String(discordUser.id)]
   );
   const selectedBot = row.rows[0]?.selected_bot || null;
@@ -525,6 +525,7 @@ async function upsertDiscordUser(discordUser) {
     selectedBot: selectedBot === "1" ? "1" : null,
     preferredLanguage: isSupportedUiLanguage(row.rows[0]?.preferred_language) ? row.rows[0].preferred_language : "en",
     preferredCountry: normalizeCountryCode(row.rows[0]?.preferred_country),
+    verifiedAt: row.rows[0]?.verified_at || null,
   };
 }
 
@@ -558,9 +559,18 @@ async function initPostgres() {
         preferred_country TEXT NOT NULL DEFAULT 'US',
         first_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        verified_at TIMESTAMPTZ
       )
     `);
+    const hadVerificationColumn = await client.query(`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'verified_at'
+    `);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ`);
+    if (!hadVerificationColumn.rowCount) {
+      await client.query(`UPDATE users SET verified_at = COALESCE(first_login, NOW()) WHERE verified_at IS NULL`);
+    }
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_bot TEXT`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'en'`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_country TEXT NOT NULL DEFAULT 'US'`);
@@ -1671,18 +1681,32 @@ function checkApiSecret(req) {
 }
 function requireAuth(req, res, next) {
   if (!req.session || !req.session.user) return res.redirect("/login");
-  // Kyperum runs with one Discord bot only.
-  if (!req.session.selectedBot) req.session.selectedBot = "1";
-  next();
+  const continueAuth = () => {
+    // Kyperum runs with one Discord bot only.
+    if (!req.session.selectedBot) req.session.selectedBot = "1";
+    next();
+  };
+  if (req.session.user.verifiedAt) return continueAuth();
+  pool.query(`SELECT verified_at FROM users WHERE discord_id = $1`, [String(req.session.user.id)])
+    .then(({ rows }) => {
+      if (rows[0]?.verified_at) {
+        req.session.user.verifiedAt = rows[0].verified_at;
+        return continueAuth();
+      }
+      return res.redirect("/verify");
+    })
+    .catch(next);
 }
 function isOwnerUser(user) {
   return !!user && String(user.id) === String(ADMIN_USER_ID);
 }
 function isAdmin(req, res, next) {
-  if (!req.session || !isOwnerUser(req.session.user)) {
-    return res.status(403).send(`Forbidden — You are logged in as ${req.session?.user?.id || "not logged in"}, but admin requires ${ADMIN_USER_ID}`);
-  }
-  next();
+  return requireAuth(req, res, () => {
+    if (!isOwnerUser(req.session.user)) {
+      return res.status(403).send(`Forbidden — You are logged in as ${req.session?.user?.id || "not logged in"}, but admin requires ${ADMIN_USER_ID}`);
+    }
+    next();
+  });
 }
 function requireInternalSecret(req, res, next) {
   if (!checkApiSecret(req)) {
@@ -2254,7 +2278,7 @@ function planCards(currentUser) {
 
 // ==================== AUTH ====================
 app.get("/login", (req, res) => {
-  if (req.session && req.session.user) return res.redirect("/dashboard");
+  if (req.session && req.session.user) return res.redirect(req.session.user.verifiedAt ? "/dashboard" : "/verify");
   res.send(page({
     req, title: "Kyperum — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
@@ -2267,6 +2291,78 @@ app.get("/login", (req, res) => {
       </div>
     </div></main>`,
   }));
+});
+
+function newWebVerificationChallenge(req) {
+  const left = crypto.randomInt(2, 10);
+  const right = crypto.randomInt(2, 10);
+  req.session.webVerificationChallenge = { left, right, answer: String(left + right), expiresAt: Date.now() + 5 * 60 * 1000, attempts: 0 };
+  return req.session.webVerificationChallenge;
+}
+
+function renderWebVerification(req, errorMessage = "") {
+  const challenge = req.session.webVerificationChallenge || newWebVerificationChallenge(req);
+  const body = `<main class="wrap center"><div class="card" style="text-align:center;width:min(520px,100%)">
+    <div class="badge free" style="margin-bottom:14px">One-time verification</div>
+    <h1>Verify your account</h1>
+    <p>Complete this quick check once to continue. Your verification is saved to your Discord account, so you will not be asked again when you return.</p>
+    ${errorMessage ? `<div class="alert" role="alert">${escapeHtml(errorMessage)}</div>` : ""}
+    <form method="post" action="/verify" class="stack" style="margin-top:20px">
+      <label for="verificationAnswer">What is ${challenge.left} + ${challenge.right}?</label>
+      <input id="verificationAnswer" name="verificationAnswer" type="number" inputmode="numeric" required autocomplete="off" style="width:100%;padding:12px;border-radius:10px;background:#0d0b0f;color:var(--ink);border:1px solid var(--line2)">
+      <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px">
+      <button class="btn btn-gold btn-block" type="submit">Verify and continue</button>
+    </form>
+    <p class="sub" style="font-size:12px;margin-top:16px">This basic check helps deter simple automated signups; it is not an advanced CAPTCHA.</p>
+  </div></main>`;
+  return page({ req, title: "Verify account • Kyperum", active: "", bare: true, body });
+}
+
+app.get("/verify", async (req, res, next) => {
+  if (!req.session?.user) return res.redirect("/login");
+  try {
+    if (!req.session.user.verifiedAt) {
+      const { rows } = await pool.query(`SELECT verified_at FROM users WHERE discord_id = $1`, [String(req.session.user.id)]);
+      if (rows[0]?.verified_at) req.session.user.verifiedAt = rows[0].verified_at;
+    }
+    if (req.session.user.verifiedAt) return res.redirect("/dashboard");
+    if (!req.session.webVerificationChallenge || req.session.webVerificationChallenge.expiresAt < Date.now()) newWebVerificationChallenge(req);
+    return res.send(renderWebVerification(req));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.post("/verify", async (req, res, next) => {
+  if (!req.session?.user) return res.redirect("/login");
+  try {
+    const { rows: userRows } = await pool.query(`SELECT verified_at FROM users WHERE discord_id = $1`, [String(req.session.user.id)]);
+    if (userRows[0]?.verified_at) {
+      req.session.user.verifiedAt = userRows[0].verified_at;
+      return res.redirect("/dashboard");
+    }
+    let challenge = req.session.webVerificationChallenge;
+    if (!challenge || challenge.expiresAt < Date.now() || Number(challenge.attempts) >= 3) {
+      challenge = newWebVerificationChallenge(req);
+      return res.status(400).send(renderWebVerification(req, "Verification expired. Please try the new question."));
+    }
+    challenge.attempts += 1;
+    if (String(req.body.website || "").trim() || String(req.body.verificationAnswer || "").trim() !== challenge.answer) {
+      const locked = challenge.attempts >= 3;
+      if (locked) newWebVerificationChallenge(req);
+      return res.status(400).send(renderWebVerification(req, locked ? "Too many incorrect attempts. A new question is ready." : "That answer was not correct. Please try again."));
+    }
+    const { rows } = await pool.query(
+      `UPDATE users SET verified_at = COALESCE(verified_at, NOW()), updated_at = NOW() WHERE discord_id = $1 RETURNING verified_at`,
+      [String(req.session.user.id)]
+    );
+    if (!rows[0]) return res.status(400).send(renderWebVerification(req, "Could not save your verification. Please retry."));
+    req.session.user.verifiedAt = rows[0].verified_at;
+    delete req.session.webVerificationChallenge;
+    return res.redirect("/dashboard");
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.get("/auth/discord", (req, res) => {
@@ -2321,7 +2417,7 @@ app.get("/auth/discord/callback", async (req, res) => {
       req.session.selectedBot = persistentUser.selectedBot;
     }
     req.session.selectedBot = "1";
-    res.redirect("/dashboard");
+    res.redirect(persistentUser.verifiedAt ? "/dashboard" : "/verify");
   } catch (err) {
     console.error("Discord OAuth error:", err?.response?.data || err.message);
     res.redirect("/login?error=1");
