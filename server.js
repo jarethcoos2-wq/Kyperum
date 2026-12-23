@@ -1447,15 +1447,46 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
   return out;
 }
 
+// Compatible/Fast preserves the original Lua source semantics; Protected
+// adds deterministic OBF before the existing transport encryption. The cache
+// removes repeated OBF work while each loader request still gets fresh keys.
+const deliveryPayloadCache = new Map();
+const DELIVERY_CACHE_MAX = 32;
+function protectionModeFor(script) {
+  const explicit = String(script?.protectionMode || "").toLowerCase().trim();
+  if (explicit === "protected" || explicit === "compatible") return explicit;
+  return script?.obfuscated === true ? "protected" : "compatible";
+}
+function getDeliveryPayload(script, plainSource) {
+  const mode = protectionModeFor(script);
+  const source = String(plainSource || "");
+  const hash = crypto.createHash("sha256").update(source, "utf8").digest("hex").slice(0, 24);
+  const cacheKey = `${String(script.id)}:${String(script.updatedAt || "")}:${mode}:${hash}`;
+  const cached = deliveryPayloadCache.get(cacheKey);
+  if (cached) return cached;
+  let payload = source;
+  if (mode === "protected" && Buffer.byteLength(source, "utf8") <= 80 * 1024) {
+    try { payload = obfuscateLua(source, deriveObfSeed(String(script.id))); }
+    catch (e) { console.error("delivery obfuscation failed:", e.message); }
+  }
+  const result = { mode, payload };
+  deliveryPayloadCache.set(cacheKey, result);
+  while (deliveryPayloadCache.size > DELIVERY_CACHE_MAX) deliveryPayloadCache.delete(deliveryPayloadCache.keys().next().value);
+  return result;
+}
+function invalidateDeliveryPayload(scriptId) {
+  const prefix = `${String(scriptId)}:`;
+  for (const key of deliveryPayloadCache.keys()) if (key.startsWith(prefix)) deliveryPayloadCache.delete(key);
+}
+
 /**
  * Reliable multi-instance loader:
  * - Key/seed embedded in tiny bootstrap (no shared /tmp cache)
  * - Each part request re-reads source + scrambleSlice (any Railway replica works)
  * - Small chunks + retries + multi transport
  */
-function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieToken = "") {
-  const payload = String(plain || "");
-  // Delivery OBF is disabled to keep loader responses compact and compatible.
+function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieToken = "", cachedPayload) {
+  const payload = typeof cachedPayload === "string" ? cachedPayload : String(plain || "");
   const key = crypto.randomBytes(32);
   const seed = crypto.randomBytes(4).readUInt32BE(0) >>> 0;
   const plainBuf = Buffer.from(payload, "utf8");
@@ -2829,7 +2860,8 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
     name: script.name,
     enabled: script.enabled,
     accessMode: getScriptAccessMode(script),
-    obfuscated: false,
+    obfuscated: protectionModeFor(script) === "protected",
+    protectionMode: protectionModeFor(script),
     hasWebhook: !!readBotConfig().webhooks?.[script.id],
     source,
   });
@@ -2926,13 +2958,16 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   const id = generateId();
   const filename = `${id}.lua`;
   // KM1 protects the source at rest; delivery uses the compact encrypted loader.
+  const requestedProtection = String(req.body.protectionMode || "").toLowerCase().trim();
+  const protectionMode = requestedProtection === "protected" || requestedProtection === "compatible" ? requestedProtection : "compatible";
   const protectedPayload = protectSource(source, id);
 
   const script = {
     id, name: name.trim().slice(0, 100), filename, enabled: true,
     accessMode,
     protected: true,
-    obfuscated: false,
+    obfuscated: protectionMode === "protected",
+    protectionMode,
     ownerId: userId, ownerUsername: req.session.user.username,
     guildId: guildId || null, createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -3000,6 +3035,14 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     script.protected = true;
   }
 
+  if (req.body.protectionMode !== undefined || req.body.obfuscate !== undefined) {
+    const requestedProtection = String(req.body.protectionMode || "").toLowerCase().trim();
+    const legacyObf = req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
+    script.protectionMode = requestedProtection === "protected" || requestedProtection === "compatible"
+      ? requestedProtection : (legacyObf ? "protected" : "compatible");
+    script.obfuscated = script.protectionMode === "protected";
+  }
+
   if (webhookAction !== "keep") {
     const config = readBotConfig();
     config.webhooks = { ...(config.webhooks || {}) };
@@ -3008,8 +3051,9 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     await writeBotConfig(config);
   }
 
-  script.obfuscated = false;
-  delete script.obfMode;
+  if (!script.protectionMode) script.protectionMode = script.obfuscated === true ? "protected" : "compatible";
+  script.obfuscated = script.protectionMode === "protected";
+  invalidateDeliveryPayload(script.id);
   script.updatedAt = new Date().toISOString();
   writeDB(db);
 
@@ -3066,6 +3110,7 @@ app.delete("/api/scripts/:id", requireAuth, async (req, res) => {
   if (index === -1) return res.status(404).json({ error: "Script not found" });
   if (db[index].ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   const script = db[index];
+  invalidateDeliveryPayload(script.id);
   await deleteScriptSource(script.id);
   const keys = readKeys();
   writeKeys(keys.filter((k) => String(k.scriptId) !== String(script.id)));
@@ -3083,6 +3128,7 @@ app.delete("/api/scripts/internal/:id", requireInternalSecret, async (req, res) 
   if (index === -1) return res.status(404).json({ error: "Script not found" });
   if (String(db[index].ownerId) !== String(requestOwnerId)) return res.status(403).json({ error: "You do not own this script" });
   const script = db[index];
+  invalidateDeliveryPayload(script.id);
   await deleteScriptSource(script.id);
   const keys = readKeys();
   writeKeys(keys.filter((k) => String(k.scriptId) !== String(script.id)));
@@ -3759,6 +3805,7 @@ ${sourceCode}`;
     const plainSource = readScriptSource(script);
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
     const providedKey = (req.query.key || "").toLowerCase().trim();
+    const delivery = getDeliveryPayload(script, plainSource);
 
     // ----- Pack part download (multi-instance safe) -----
     // Delivery OBF is disabled; multipart requests must slice the same original
@@ -3775,7 +3822,7 @@ ${sourceCode}`;
       const packKey = Buffer.from(kh, "hex");
       if (packKey.length !== 32) return sendLua(kickPlayer("Bad Pack Key"));
 
-      const packPayload = plainSource;
+      const packPayload = delivery.payload;
 
       const plainBuf = Buffer.from(packPayload, "utf8");
       const startIdx = (Math.max(1, partNum) - 1) * psz;
@@ -3801,7 +3848,7 @@ ${sourceCode}`;
 
     try {
       // Empty providedKey → loader reads global script_key (preferred public format)
-      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
+      const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "", delivery.payload);
       void incrementPublicMetric("loader_downloads");
       return sendLua(boot);
     } catch (e) {
@@ -4748,6 +4795,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
       <div class="sc-up">Access: ${accessMode === "free" ? "Free · public, no key" : "Private · key required"}</div>
+      <div class="sc-up">Protection: ${protectionModeFor(s) === "protected" ? "Protected" : "Compatible / Fast"}</div>
       <div class="sc-up">Updated ${escapeHtml(upd)}</div>
     </div>
   </div>
@@ -4813,7 +4861,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <p style="color:var(--mute);font-size:12px;margin:12px 0">Delivery OBF is disabled to keep loaders compact; source remains protected at rest and encrypted during transport.</p>
+      <label class="l" for="scriptProtection">Protection level</label>
+      <select id="scriptProtection" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+        <option value="compatible">Compatible / Fast — same behavior, fastest start</option>
+        <option value="protected" selected>Protected — deterministic OBF + transport protection</option>
+      </select>
+      <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Both modes preserve keys, HWID checks, globals, events and the same loader URL.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -4841,6 +4894,11 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
+    <label class="l" for="editProtection">Protection level</label>
+    <select id="editProtection" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:12px">
+      <option value="compatible">Compatible / Fast — same behavior</option>
+      <option value="protected">Protected — deterministic OBF + transport protection</option>
+    </select>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
       <input type="checkbox" id="editWebhookChange" style="width:18px;height:18px;accent-color:var(--gold)">
@@ -4885,11 +4943,12 @@ async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
   var webhookUrl=$('scriptWebhook').value.trim();
+  var protectionMode=$('scriptProtection') ? $('scriptProtection').value : 'protected';
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl,protectionMode:protectionMode})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -4916,6 +4975,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;$('editSource').value=d.source||'';
     $('editAccessMode').value=d.accessMode||'private';
+    if($('editProtection')) $('editProtection').value=d.protectionMode || (d.obfuscated?'protected':'compatible');
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){toast('Failed to load script source','err');closeEdit();}
 }
@@ -4931,7 +4991,8 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var protectionMode=$('editProtection') ? $('editProtection').value : 'compatible';
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl,protectionMode:protectionMode})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
