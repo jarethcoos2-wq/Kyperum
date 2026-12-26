@@ -2281,6 +2281,48 @@ html[dir="rtl"] .nav-links a:hover{transform:translateX(-2px)}
   .h-row{margin-top:32px}.profile-grid{gap:12px}.profile-card{padding:20px}.profile-identity{align-items:flex-start;flex-wrap:wrap}.quick-links{grid-template-columns:1fr 1fr}
   .foot-in{font-size:12px}.foot-in nav{gap:13px;flex-wrap:wrap}
 }
+/* New workspace shell and page compositions; palette remains the existing Kyperum palette. */
+.workspace-bar{height:62px;margin:0 34px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line)}
+.workspace-path,.workspace-tools{display:flex;align-items:center;gap:11px;min-width:0}
+.workspace-mark{display:grid;place-items:center;width:25px;height:25px;border:1px solid rgba(183,255,71,.32);border-radius:8px;color:var(--gold);font:800 12px var(--mono)}
+.workspace-root,.workspace-sep{color:var(--mute2);font-size:12px}.workspace-path strong{color:var(--ink);font:700 11px var(--mono);letter-spacing:.13em}
+.workspace-tools{color:var(--mute2);font:700 9px var(--mono);letter-spacing:.13em}.workspace-tools a{color:var(--gold);font:700 11px Inter,ui-sans-serif,system-ui;letter-spacing:0}
+.workspace-tools a:hover{color:var(--ink)}
+.changelog-layout{display:grid;grid-template-columns:minmax(205px,.62fr) minmax(0,1.7fr);gap:34px;align-items:start}
+.changelog-aside{position:sticky;top:28px;padding:25px;border:1px solid var(--line);border-radius:17px;background:linear-gradient(155deg,rgba(183,255,71,.055),var(--panel) 62%)}
+.changelog-aside .aside-label,.stats-hero-label{color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.changelog-aside h2{margin-top:15px;font:700 22px 'Sora',sans-serif;letter-spacing:-.7px}
+.changelog-aside p{margin-top:9px;color:var(--mute);font-size:13px;line-height:1.65}
+.changelog-aside .aside-count{margin-top:25px;padding-top:17px;border-top:1px solid var(--line);color:var(--mute2);font-size:12px}
+.changelog-aside .aside-count b{display:block;color:var(--ink);font:700 29px 'Sora',sans-serif}
+.changelog-list{position:relative;display:block;margin:0 0 76px;padding-left:25px;border-left:1px solid rgba(183,255,71,.22)}
+.changelog-item{position:relative;margin:0 0 14px;padding:23px 25px;border-radius:5px 15px 15px 5px}
+.changelog-item::before{content:"";position:absolute;top:28px;left:-31px;width:11px;height:11px;border:2px solid var(--gold);border-radius:50%;background:var(--bg);box-shadow:0 0 13px rgba(183,255,71,.28)}
+.statistics-board{display:grid;grid-template-columns:minmax(220px,.85fr) minmax(0,1.6fr);gap:15px;margin:32px 0 8px}
+.stats-hero{position:relative;overflow:hidden;min-height:250px;padding:27px;border:1px solid rgba(183,255,71,.22);border-radius:19px;background:radial-gradient(ellipse at 100% 0%,rgba(183,255,71,.13),transparent 52%),linear-gradient(145deg,rgba(255,255,255,.035),var(--panel) 70%)}
+.stats-hero::after{content:"";position:absolute;width:170px;height:170px;right:-76px;bottom:-82px;border:1px solid rgba(183,255,71,.17);border-radius:50%;box-shadow:0 0 0 22px rgba(183,255,71,.025),0 0 0 46px rgba(183,255,71,.018)}
+.stats-hero b{position:relative;z-index:1;display:block;margin-top:28px;font:800 clamp(38px,5.5vw,64px)/1 'Sora',sans-serif;letter-spacing:-2px}
+.stats-hero .stat-label{position:relative;z-index:1;margin-top:12px;color:var(--mute)}
+.stats-hero-note{position:relative;z-index:1;margin-top:36px;color:var(--mute2);font-size:12px}
+.statistics-board .stats{grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.statistics-board .stat{display:flex;min-height:112px;flex-direction:column;justify-content:center}
+.statistics-meta{line-height:1.7}
+.dashboard-workspace{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr);gap:22px;margin-top:30px;align-items:start}
+.dashboard-create-area,.dashboard-library-area{min-width:0;padding:21px;border:1px solid var(--line);border-radius:18px;background:rgba(13,21,16,.42)}
+.dashboard-create-area .dashboard-section-title:first-child{margin-top:0}
+.dashboard-create-area .dashboard-section-title,.dashboard-library-area .dashboard-section-title{margin-top:8px}
+.dashboard-create-area .dashboard-upload{display:block}
+.dashboard-create-area .dashboard-upload>*{margin-bottom:12px}
+.dashboard-create-area .dashboard-upload>*:last-child{margin-bottom:0}
+.dashboard-library-area{position:sticky;top:24px}
+.dashboard-library-area .scripts{grid-template-columns:1fr}
+.dashboard-head{margin-top:25px}
+html[dir="rtl"] .changelog-list{padding-left:0;padding-right:25px;border-left:0;border-right:1px solid rgba(183,255,71,.22)}
+html[dir="rtl"] .changelog-item{border-radius:15px 5px 5px 15px}
+html[dir="rtl"] .changelog-item::before{left:auto;right:-31px}
+@media(max-width:1050px){.workspace-bar{margin:0 24px}.dashboard-workspace{grid-template-columns:minmax(0,1fr) minmax(270px,.85fr);gap:14px}.dashboard-create-area,.dashboard-library-area{padding:16px}}
+@media(max-width:860px){.workspace-bar{height:54px;margin:0 auto;width:min(1220px,calc(100% - 30px))}.changelog-layout,.statistics-board{grid-template-columns:1fr}.changelog-aside{position:relative;top:auto;display:grid;grid-template-columns:1fr auto;gap:0 20px}.changelog-aside .aside-label,.changelog-aside h2,.changelog-aside p{grid-column:1}.changelog-aside .aside-count{grid-column:2;grid-row:1/4;align-self:center;margin:0;padding:0 0 0 18px;border:0;border-left:1px solid var(--line)}.dashboard-workspace{grid-template-columns:1fr}.dashboard-library-area{position:static}.dashboard-library-area .scripts{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}}
+@media(max-width:600px){.workspace-bar{height:48px}.workspace-caption{display:none}.workspace-tools{font-size:10px}.changelog-layout{gap:18px}.changelog-aside{padding:19px}.changelog-aside h2{font-size:19px}.changelog-aside .aside-count b{font-size:23px}.changelog-list{padding-left:18px}.changelog-item{padding:18px;margin-bottom:11px}.changelog-item::before{left:-24px;top:23px;width:9px;height:9px}.statistics-board{gap:10px}.stats-hero{min-height:205px;padding:22px}.stats-hero b{margin-top:20px}.dashboard-workspace{gap:13px;margin-top:20px}.dashboard-create-area,.dashboard-library-area{padding:14px;border-radius:14px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 `;
 
@@ -2345,6 +2387,7 @@ function page({ req, title, active, body, script, bare }) {
   const localeCountry = normalizeCountryCode(user?.preferredCountry);
   const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
   const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", changelog: "nav.changelog", statistics: "nav.statistics", redeem: "nav.redeem", profile: "nav.account" };
+  const sectionName = ({ home: "HOME", dashboard: "DASHBOARD", appearance: "BOT IDENTITY", obf: "OBFUSCATOR", pricing: "PLANS", changelog: "CHANGELOG", statistics: "STATISTICS", redeem: "REDEEM", profile: "ACCOUNT" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}" data-i18n="${navTranslations[key] || ""}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
@@ -2380,6 +2423,10 @@ ${FONTS}
   </nav>
   <div class="nav-right">${right}</div>
 </div></header>
+<div class="workspace-bar" aria-label="Current section">
+  <div class="workspace-path"><span class="workspace-mark">K</span><span class="workspace-root">Kyperum</span><span class="workspace-sep">/</span><strong>${sectionName}</strong></div>
+  <div class="workspace-tools"><span class="workspace-caption">CONTROL SPACE</span>${active === "dashboard" ? `<a href="/profile">Account ↗</a>` : user ? `<a href="/dashboard">Open dashboard ↗</a>` : `<a href="/login">Sign in ↗</a>`}</div>
+</div>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><img class="footer-mark" src="/kyperum-logo.jpg" alt=""> Kyperum — Lua script protection</span>
@@ -4488,13 +4535,14 @@ app.get("/changelog", (req, res) => {
     { date: "2026-12-22", title: "Correcciones de compatibilidad", text: "Se ajustó el comportamiento de paneles y claves vinculados a servidores de Discord, y se revirtió un cambio de alcance del loader para mantener el flujo anterior." },
     { date: "2026-12-22", title: "Estabilidad del panel", text: "Se corrigió la respuesta de confirmación de retirada de whitelist para que se muestre como embed." },
   ];
-  const body = `<main class="wrap section"><div class="badge free">Kyperum updates</div><h1>Changelog</h1><p class="sub">Historial breve de parches, mejoras de estabilidad y compatibilidad.</p><div class="changelog-list">${entries.map(item => `<article class="changelog-item"><div class="changelog-meta"><time datetime="${item.date}">${item.date}</time><span class="changelog-type">Patch</span></div><h2>${item.title}</h2><p>${item.text}</p></article>`).join("")}</div></main>`;
+  const body = `<main class="wrap section"><div class="badge free">Kyperum updates</div><h1>Changelog</h1><p class="sub">Historial breve de parches, mejoras de estabilidad y compatibilidad.</p><div class="changelog-layout"><aside class="changelog-aside"><span class="aside-label">Release archive</span><h2>Built in public.</h2><p>Un registro cronológico de mejoras, compatibilidad y correcciones que mantienen Kyperum en evolución.</p><div class="aside-count"><b>${entries.length}</b>updates registradas</div></aside><div class="changelog-list">${entries.map(item => `<article class="changelog-item"><div class="changelog-meta"><time datetime="${item.date}">${item.date}</time><span class="changelog-type">Patch</span></div><h2>${item.title}</h2><p>${item.text}</p></article>`).join("")}</div></div></main>`;
   res.send(page({ req, title: "Changelog • Kyperum", active: "changelog", body }));
 });
 
 app.get("/statistics", (req, res) => {
   const cards = [["servers", "Servidores del bot"], ["activeUsers", "Usuarios activos"], ["loaderDownloads", "Descargas del loader"], ["injections", "Ejecuciones / inyecciones"], ["uptimePercent", "Uptime"]];
-  const body = `<main class="wrap section"><div class="badge free">Kyperum live</div><h1>Statistics</h1><p class="sub">Métricas del servicio actualizadas automáticamente cada 15 segundos.</p><div class="stats">${cards.map(([id, label]) => `<article class="stat"><b id="stat-${id}">—</b><span class="stat-label">${label}</span></article>`).join("")}</div><p class="statistics-meta">“Usuarios activos” cuenta sesiones de inicio de sesión autenticadas y no expiradas. El uptime se calcula desde el inicio del monitoreo; los intervalos sin heartbeat no se cuentan como tiempo en línea.</p><p id="stats-updated" class="statistics-meta" aria-live="polite"></p></main>`;
+  const uptime = cards.find(([id]) => id === "uptimePercent");
+  const body = `<main class="wrap section"><div class="badge free">Kyperum live</div><h1>Statistics</h1><p class="sub">Métricas del servicio actualizadas automáticamente cada 15 segundos.</p><div class="statistics-board"><article class="stats-hero"><span class="stats-hero-label">Service uptime</span><b id="stat-${uptime[0]}">—</b><span class="stat-label">${uptime[1]}</span><p id="stats-updated" class="stats-hero-note" aria-live="polite">Actualizando datos…</p></article><div class="stats">${cards.filter(([id]) => id !== "uptimePercent").map(([id, label]) => `<article class="stat"><b id="stat-${id}">—</b><span class="stat-label">${label}</span></article>`).join("")}</div></div><p class="statistics-meta">“Usuarios activos” cuenta sesiones de inicio de sesión autenticadas y no expiradas. El uptime se calcula desde el inicio del monitoreo; los intervalos sin heartbeat no se cuentan como tiempo en línea.</p></main>`;
   const script = `async function refreshStats(){try{const r=await fetch('/api/public/statistics',{cache:'no-store'});if(!r.ok)throw new Error('unavailable');const s=await r.json();document.getElementById('stat-servers').textContent=Number(s.servers).toLocaleString();document.getElementById('stat-activeUsers').textContent=Number(s.activeUsers).toLocaleString();document.getElementById('stat-loaderDownloads').textContent=Number(s.loaderDownloads).toLocaleString();document.getElementById('stat-injections').textContent=Number(s.injections).toLocaleString();document.getElementById('stat-uptimePercent').textContent=Number(s.uptimePercent).toFixed(2)+'%';document.getElementById('stats-updated').textContent='Actualizado: '+new Date(s.updatedAt).toLocaleTimeString()}catch(e){document.getElementById('stats-updated').textContent='No se pudieron actualizar las métricas; reintentando…'}}refreshStats();setInterval(refreshStats,15000);`;
   res.send(page({ req, title: "Statistics • Kyperum", active: "statistics", body, script }));
 });
@@ -5114,6 +5162,8 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <div class="stat"><b>${totalKeys}</b><span>Keys you generated</span></div>
   </div>
 
+  <div class="dashboard-workspace">
+  <div class="dashboard-create-area">
   <div class="h-row dashboard-section-title"><h2>Kyperum Auth</h2><div class="ln"></div></div>
   <section class="auth-guide" id="authGuide">
     <div>
@@ -5151,10 +5201,14 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
+  </div>
+  <div class="dashboard-library-area">
   <div class="h-row dashboard-section-title"><h2>Your scripts</h2><div class="ln"></div></div>
   <section class="scripts">
     ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
   </section>
+  </div>
+  </div>
 </main>
 
 <div class="modal-bg" id="editModal">
