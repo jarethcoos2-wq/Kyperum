@@ -2188,20 +2188,31 @@ textarea{line-height:1.65}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.term-body .ln{opacity:1}}
 
 
-/* ===== Kyperum interface layout refresh (preserve original colors) ===== */
+/* ===== Kyperum interface redesign: sidebar navigation, original palette ===== */
 html{scroll-padding-top:92px;scroll-behavior:smooth}
-body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;padding-left:252px}
+html[dir="rtl"] body{padding-left:0;padding-right:252px}
 .wrap{width:min(1220px,calc(100% - 48px))}
-.nav-in{height:78px;gap:20px}
-.nav-links{gap:5px}
-.nav-links a{padding:10px 12px;border-radius:9px;font-size:12px;font-weight:700;transition:transform .16s}
-.nav-links a:hover{transform:translateY(-1px)}
-.hero{padding:94px 0 82px;gap:60px}
-.hero h1{max-width:700px;font-size:clamp(44px,6.2vw,74px);line-height:1.02;letter-spacing:-3.4px}
+.nav{position:fixed;inset:0 auto 0 0;width:252px;height:100vh;border-bottom:0;border-right:1px solid var(--line);z-index:100}
+html[dir="rtl"] .nav{left:auto;right:0}
+.nav-in{width:100%;max-width:none;height:100%;margin:0;padding:24px 15px 18px;display:flex;flex-direction:column;align-items:stretch;gap:22px}
+.brand{min-height:44px;justify-content:flex-start;padding:2px 9px;font-size:20px}
+.brand-mark{width:54px;height:36px}
+.burger{display:none}
+.nav-links{display:flex;flex:1;min-height:0;overflow-y:auto;flex-direction:column;align-items:stretch;gap:5px;margin:5px 0 0;padding:0 2px}
+.nav-links a{display:flex;align-items:center;min-height:42px;width:100%;padding:10px 13px;border-radius:10px;font-size:13px;font-weight:650;white-space:nowrap;transition:transform .16s}
+.nav-links a:hover{transform:translateX(2px)}
+html[dir="rtl"] .nav-links a:hover{transform:translateX(-2px)}
+.nav-right{margin-top:auto;padding:16px 4px 4px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.nav-right .uname{width:100%;text-align:center}
+.nav-right .btn{width:100%}
+.avatar{width:42px;height:42px}
+.hero{padding:84px 0 70px;gap:54px}
+.hero h1{max-width:700px;font-size:clamp(42px,5.4vw,68px);line-height:1.03;letter-spacing:-3px}
 .hero p.lead{max-width:530px;font-size:16px;line-height:1.8}
 .hero-stats{gap:0;padding-top:25px}
 .hero-stats b{font-size:26px}
-.section{padding:78px 0}
+.section{padding:72px 0}
 .section h2,.page-head h1{letter-spacing:-1.5px}
 .section h2{font-size:clamp(25px,3vw,34px)}
 .rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}
@@ -2209,7 +2220,7 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 .rows h3{font-size:16px}
 .steps{gap:14px}
 .steps>div{border-radius:16px;padding:22px}
-.page-head{padding:58px 0 30px}
+.page-head{padding:54px 0 28px}
 .page-head h1,.section>h1{font-size:clamp(34px,5vw,48px);letter-spacing:-1.9px}
 .btn{border-radius:9px;font-weight:700}
 .btn:hover{transform:translateY(-1px)}
@@ -2221,11 +2232,11 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 .profile-grid{gap:16px}
 .profile-card{padding:24px}
 .quick-links{gap:10px}
-.dashboard-head{margin-top:28px;padding:34px 36px 30px!important;border-radius:18px}
+.dashboard-head{margin-top:26px;padding:32px 34px 28px!important;border-radius:18px}
 .dashboard-head h1{font-size:clamp(36px,5vw,54px);line-height:1.05}
 .dashboard-tools{margin-top:20px!important}
 .dashboard-stats{margin-top:20px}
-.dashboard-section-title{margin-top:38px}
+.dashboard-section-title{margin-top:36px}
 .scripts{gap:14px}
 .changelog-list{gap:15px}
 .changelog-item{padding:24px 26px;border-radius:15px}
@@ -2234,15 +2245,33 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 .plan{padding:25px}
 .plan ul{margin:23px 0 27px}
 .alert{border-radius:12px}
+@media(max-width:1050px){
+  body{padding-left:224px}html[dir="rtl"] body{padding-left:0;padding-right:224px}
+  .nav{width:224px}.nav-in{padding-left:12px;padding-right:12px}
+  .nav-links a{padding:9px 10px;font-size:12px}
+  .nav-right{gap:7px}.nav-right .badge{font-size:11px}
+}
 @media(max-width:860px){
-  .nav-in{height:68px}.nav-links{top:68px}
+  body,html[dir="rtl"] body{padding-left:0;padding-right:0}
+  .nav{position:sticky;inset:auto;width:100%;height:auto;border-right:0;border-bottom:1px solid rgba(57,232,121,.14)}
+  html[dir="rtl"] .nav{left:auto;right:auto}
+  .nav-in{width:min(1220px,calc(100% - 30px));height:68px;margin:0 auto;padding:0;display:flex;flex-direction:row;align-items:center;gap:10px}
+  .brand{min-height:0;padding:0;justify-content:flex-start;font-size:17px}
+  .brand-mark{width:50px;height:32px}
+  .burger{display:block;margin-left:auto;flex:0 0 40px}
+  .nav-links{display:none;position:absolute;top:68px;left:0;right:0;z-index:120;flex:initial;min-height:0;overflow:visible;flex-direction:column;gap:2px;margin:0;padding:10px 16px 16px}
+  .nav-links.open{display:flex}
+  .nav-links a{min-height:42px;width:100%;padding:10px 13px;font-size:13px}
+  .nav-right{margin:0 0 0 auto;padding:0;border-top:0;flex-wrap:nowrap;justify-content:flex-end;gap:9px}
+  .nav-right .uname{display:none}.nav-right .badge{display:none}.nav-right .btn{width:auto}
+  .avatar{width:34px;height:34px}
   .hero{padding:62px 0 52px;gap:34px}.section{padding:63px 0}
   .dashboard-head{margin-top:21px;padding:28px 25px 24px!important}
 }
 @media(max-width:700px){.rows{grid-template-columns:1fr;gap:0}}
 @media(max-width:600px){
-  .wrap{width:calc(100% - 30px)}.nav-in{gap:9px}.brand{font-size:16px}.nav-right .badge{display:none}
-  .hero{padding:44px 0 38px;gap:30px}.hero h1{font-size:clamp(39px,11vw,55px);letter-spacing:-2.1px}.hero p.lead{font-size:15px}
+  .wrap{width:calc(100% - 30px)}.hero{padding:44px 0 38px;gap:30px}
+  .hero h1{font-size:clamp(39px,11vw,55px);letter-spacing:-2.1px}.hero p.lead{font-size:15px}
   .hero-cta{gap:9px;flex-wrap:wrap}.hero-cta .btn{padding:12px 14px;font-size:13px}
   .hero-stats{grid-template-columns:1fr 1fr;row-gap:17px;margin-top:27px;padding-top:19px}.hero-stats>div:nth-child(3){padding-left:0;border-left:0}.hero-stats b{font-size:22px}
   .term-body{padding:18px 14px;font-size:10px}.section{padding:52px 0}.cta-band{padding:28px 21px;margin-bottom:44px}
