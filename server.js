@@ -27,6 +27,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 
 const ADMIN_USER_ID = "1583985367835480278";
 const DISCORD_INVITE = "https://discord.gg/q3y5zQdSK";
+const BAN_APPEAL_INVITE = "https://discord.gg/KduvmYt5w";
 const DEFAULT_BOT_PERMS = "277293878288";
 function botInviteUrl(clientId) {
   if (!clientId) return "#";
@@ -126,6 +127,7 @@ const OBF_LIMIT = { free: 10, premium: 20, ultra: 999999 };
 const MAX_SOURCE_CHARS = 25 * 1024 * 1024;
 const OBF_USAGE_FILE = path.join(DATA_DIR, "obf_usage.json");
 const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
+const BANS_FILE = path.join(DATA_DIR, "bans.json");
 const DISCOUNT_FILE = path.join(DATA_DIR, "discount.json");
 
 fs.mkdirSync(SCRIPTS_DIR, { recursive: true });
@@ -334,6 +336,7 @@ const STORE_KEYS = {
   [HWID_COOLDOWN_FILE]: "hwid_cooldowns",
   [OBF_USAGE_FILE]: "obf_usage",
   [BLACKLIST_FILE]: "blacklist",
+  [BANS_FILE]: "bans",
   [BOT_STATS_FILE]: "bot_stats",
   [DISCOUNT_FILE]: "discount",
 };
@@ -348,6 +351,7 @@ const STORE_DEFAULTS = {
   hwid_cooldowns: {},
   obf_usage: {},
   blacklist: [],
+  bans: [],
   bot_stats: {},
   discount: { active: false, percent: 0, endsAt: null, updatedAt: null },
 };
@@ -423,6 +427,21 @@ function pricingLabels() {
 }
 function readCooldowns() { return readJSON(HWID_COOLDOWN_FILE, {}); }
 function writeCooldowns(data) { return writeJSON(HWID_COOLDOWN_FILE, data); }
+function readBans() { return readJSON(BANS_FILE, []); }
+function writeBans(data) { return writeJSON(BANS_FILE, Array.isArray(data) ? data : []); }
+function getActiveBan(userId) {
+  const id = String(userId || "");
+  if (!id) return null;
+  const now = Date.now();
+  const bans = readBans();
+  const active = bans.find(b => String(b.userId) === id && (!b.expiresAt || new Date(b.expiresAt).getTime() > now));
+  const remaining = bans.filter(b => String(b.userId) !== id || !b.expiresAt || new Date(b.expiresAt).getTime() > now);
+  if (remaining.length !== bans.length) writeBans(remaining);
+  return active || null;
+}
+function banDurationLabel(ban) {
+  return ban?.expiresAt ? `until ${new Date(ban.expiresAt).toLocaleString()}` : "permanently";
+}
 
 function getPlanEntry(userId) {
   const p = readPremium();
@@ -615,6 +634,7 @@ async function initPostgres() {
       ["hwid_cooldowns", HWID_COOLDOWN_FILE],
       ["obf_usage", OBF_USAGE_FILE],
       ["blacklist", BLACKLIST_FILE],
+      ["bans", BANS_FILE],
       ["bot_stats", BOT_STATS_FILE],
       ["discount", DISCOUNT_FILE],
     ]) {
@@ -1721,6 +1741,8 @@ function checkApiSecret(req) {
 }
 function requireAuth(req, res, next) {
   if (!req.session || !req.session.user) return res.redirect("/login");
+  const ban = getActiveBan(req.session.user.id);
+  if (ban) return res.status(403).send(renderBannedPage(req, ban));
   const continueAuth = () => {
     // Kyperum runs with one Discord bot only.
     if (!req.session.selectedBot) req.session.selectedBot = "1";
@@ -1739,6 +1761,18 @@ function requireAuth(req, res, next) {
 }
 function isOwnerUser(user) {
   return !!user && String(user.id) === String(ADMIN_USER_ID);
+}
+function renderBannedPage(req, ban) {
+  const duration = banDurationLabel(ban);
+  const body = `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%);border-color:rgba(57,232,121,.5);box-shadow:0 0 35px rgba(57,232,121,.12)">
+    <div class="badge prem" style="margin-bottom:16px;background:linear-gradient(135deg,#39e879,#168f4a);color:#031108">⛔ Kyperum access revoked</div>
+    <h1>You have been banned from Kyperum</h1>
+    <p>Your access to Kyperum panels, keys, loaders and the website has been <strong>${escapeHtml(duration)} revoked</strong>.</p>
+    <p class="note">Your device, network and linked Roblox accounts are blocked. Alt accounts and borrowed keys will not work.</p>
+    ${ban.reason ? `<div class="alert gold"><b>Reason:</b> ${escapeHtml(ban.reason)}</div>` : ""}
+    <div class="stack" style="margin-top:22px"><a class="btn btn-gold btn-block" href="${BAN_APPEAL_INVITE}" target="_blank" rel="noopener">Wanna appeal? Open a ticket in our Discord server.</a><a class="btn btn-ghost btn-block" href="/logout">Log out</a></div>
+  </div></main>`;
+  return page({ req, title: "Kyperum — Banned", active: "", bare: true, body });
 }
 function isAdmin(req, res, next) {
   return requireAuth(req, res, () => {
@@ -2360,6 +2394,8 @@ function renderWebVerification(req, errorMessage = "") {
 
 app.get("/verify", async (req, res, next) => {
   if (!req.session?.user) return res.redirect("/login");
+  const ban = getActiveBan(req.session.user.id);
+  if (ban) return res.status(403).send(renderBannedPage(req, ban));
   try {
     if (!req.session.user.verifiedAt) {
       const { rows } = await pool.query(`SELECT verified_at FROM users WHERE discord_id = $1`, [String(req.session.user.id)]);
@@ -2452,6 +2488,8 @@ app.get("/auth/discord/callback", async (req, res) => {
     const discordUser = userRes.data;
     const persistentUser = await upsertDiscordUser(discordUser);
     req.session.user = persistentUser;
+    const ban = getActiveBan(persistentUser.id);
+    if (ban) return res.redirect("/banned");
     // Restore bot choice from PostgreSQL (survives redeploy / new session)
     if (persistentUser.selectedBot) {
       req.session.selectedBot = persistentUser.selectedBot;
@@ -2466,6 +2504,13 @@ app.get("/auth/discord/callback", async (req, res) => {
 
 app.get("/logout", (req, res) => {
   req.session.destroy(() => res.redirect("/"));
+});
+
+app.get("/banned", (req, res) => {
+  if (!req.session?.user) return res.redirect("/login");
+  const ban = getActiveBan(req.session.user.id);
+  if (!ban) return res.redirect(req.session.user.verifiedAt ? "/dashboard" : "/verify");
+  return res.status(403).send(renderBannedPage(req, ban));
 });
 
 // ==================== SINGLE BOT ====================
@@ -3388,6 +3433,7 @@ app.get("/api/hwid/check", (req, res) => {
 
   const cookieEntry = cookie ? readBotConfig().cookieAccess?.[String(cookie)] : null;
   if (cookieEntry && String(cookieEntry.scriptId) === String(scriptId) && (!cookieEntry.expiry || new Date(cookieEntry.expiry) >= new Date())) {
+    if (getActiveBan(cookieEntry.userId)) return res.json({ valid: false, reason: "Kyperum Access Revoked" });
     triggerExecutionLogAsync({ scriptId, key: null, hwid, userId: cookieEntry.userId, username: cookieEntry.username });
     void incrementPublicMetric("injections");
     return res.json({ valid: true, cookieAccess: true });
@@ -3406,6 +3452,9 @@ app.get("/api/hwid/check", (req, res) => {
   }
   if (keyData.expiry && new Date(keyData.expiry) < new Date()) {
     return res.json({ valid: false, reason: "Key Expired" });
+  }
+  if (keyData.userId && getActiveBan(keyData.userId)) {
+    return res.json({ valid: false, reason: "Kyperum Access Revoked" });
   }
 
   if (!keyData.hwid) {
@@ -3647,6 +3696,7 @@ return`;
       return { ok: false, reason: "Invalid Key" };
     }
     if (keyData.expiry && new Date(keyData.expiry) < new Date()) return { ok: false, reason: "Key Expired" };
+    if (keyData.userId && getActiveBan(keyData.userId)) return { ok: false, reason: "Kyperum Access Revoked" };
     return { ok: true, keyData };
   }
 
@@ -3851,7 +3901,7 @@ app.get("/files/loaders/:id.lua", (req, res) => {
 
 // ==================== INTERNAL STORE SYNC (bot.js ↔ PostgreSQL) ====================
 const INTERNAL_STORE_NAMES = new Set([
-  "keys", "botconfig", "blacklist", "premium", "premium_keys",
+  "keys", "botconfig", "blacklist", "bans", "premium", "premium_keys",
   "hwid_cooldowns", "obf_usage", "guilds", "scripts", "bot_stats",
 ]);
 
@@ -3860,6 +3910,7 @@ function storeFileFor(name) {
     keys: KEYS_FILE,
     botconfig: BOT_CONFIG_FILE,
     blacklist: BLACKLIST_FILE,
+    bans: BANS_FILE,
     bot_stats: BOT_STATS_FILE,
     premium: PREMIUM_FILE,
     premium_keys: PREMIUM_KEYS_FILE,
@@ -4023,11 +4074,81 @@ function parseAdminDuration(input) {
   const value = String(input || "").trim().toLowerCase();
   if (["lifetime", "forever", "perm", "permanent", "0"].includes(value)) return null;
   if (/^\d+$/.test(value)) return parseInt(value, 10) * 86400000;
-  const m = value.match(/^(\d+)\s*(s|m|h|d|w|y)$/);
+  const m = value.match(/^(\d+)\s*(mo|s|m|h|d|w|y)$/);
   if (!m) return NaN;
   const n = Number(m[1]);
-  return n * ({ s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000, y: 31536000000 }[m[2]]);
+  return n * ({ s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000, mo: 2592000000, y: 31536000000 }[m[2]]);
 }
+
+async function sendDiscordUserEmbed(userId, embed) {
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+  if (!token) return { sent: false, error: "BOT_TOKEN is not configured on the web server" };
+  try {
+    const dm = await axios.post("https://discord.com/api/v10/users/@me/channels", { recipient_id: String(userId) }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
+    await axios.post(`https://discord.com/api/v10/channels/${dm.data.id}/messages`, { embeds: [embed] }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
+    return { sent: true };
+  } catch (err) {
+    console.warn(`Could not DM Discord user ${userId}:`, err.response?.data || err.message);
+    return { sent: false, error: err.response?.data?.message || err.message };
+  }
+}
+
+app.post("/api/admin/ban", isAdmin, async (req, res) => {
+  const userId = String(req.body.userId || "").trim();
+  if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
+  if (userId === String(ADMIN_USER_ID)) return res.status(400).json({ error: "No puedes banear al owner principal" });
+  const durationMs = parseAdminDuration(req.body.duration);
+  if (Number.isNaN(durationMs) || (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 60000))) return res.status(400).json({ error: "Duración inválida. Usa 10m, 2h, 7d, 1mo, 1y o permanente" });
+  const bans = readBans().filter(b => String(b.userId) !== userId);
+  const ban = { userId, reason: String(req.body.reason || "No reason provided").slice(0, 500), createdAt: new Date().toISOString(), createdBy: ADMIN_USER_ID, expiresAt: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString() };
+  bans.push(ban);
+  await writeBans(bans);
+  const premium = readPremium();
+  if (premium[userId]) { delete premium[userId]; await writePremium(premium); }
+  const keys = readKeys();
+  const affectedKeys = keys.filter(k => String(k.userId) === userId).length;
+  const dm = await sendDiscordUserEmbed(userId, {
+    title: "⛔ You have been banned from Kyperum",
+    description: `Your access to Kyperum panels, keys, loaders and the website has been **${banDurationLabel(ban)} revoked**.\n\nYour device, network and linked Roblox accounts are blocked. Alt accounts and borrowed keys will not work.\n\n**Wanna appeal?** Open a ticket in our Discord server.\n${BAN_APPEAL_INVITE}`,
+    color: 0x39E879,
+    fields: ban.reason ? [{ name: "Reason", value: ban.reason }] : [],
+    timestamp: new Date().toISOString(),
+    footer: { text: "Kyperum" },
+  });
+  res.json({ success: true, ban, affectedKeys, dmSent: dm.sent });
+});
+
+app.post("/api/admin/unban", isAdmin, async (req, res) => {
+  const userId = String(req.body.userId || "").trim();
+  if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
+  const bans = readBans();
+  const existed = bans.some(b => String(b.userId) === userId);
+  await writeBans(bans.filter(b => String(b.userId) !== userId));
+  const dm = await sendDiscordUserEmbed(userId, {
+    title: "✅ Your Kyperum ban has been removed",
+    description: `Your access to Kyperum has been **restored**.\n\nYou can use your panels, keys, loaders and the website again.\n\nIf you have any problems, open a ticket in our Discord server.\n${BAN_APPEAL_INVITE}`,
+    color: 0x39E879,
+    timestamp: new Date().toISOString(),
+    footer: { text: "Kyperum" },
+  });
+  res.json({ success: true, existed, dmSent: dm.sent });
+});
+
+app.post("/api/admin/logs/message", isAdmin, async (req, res) => {
+  const message = String(req.body.message || "").trim();
+  if (!message) return res.status(400).json({ error: "Mensaje requerido" });
+  if (message.length > 2000) return res.status(400).json({ error: "El mensaje no puede superar 2000 caracteres" });
+  const targets = new Set();
+  for (const value of Object.values(readBotConfig().logChannels || {})) {
+    const channelId = typeof value === "string" ? value : value?.channelId;
+    if (/^\d{15,25}$/.test(String(channelId || ""))) targets.add(String(channelId));
+  }
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+  if (!token) return res.status(503).json({ error: "BOT_TOKEN no está configurado" });
+  const results = await Promise.allSettled([...targets].map(channelId => axios.post(`https://discord.com/api/v10/channels/${channelId}/messages`, { content: message }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 })));
+  const sent = results.filter(r => r.status === "fulfilled").length;
+  res.json({ success: true, total: targets.size, sent, failed: targets.size - sent });
+});
 
 app.get("/api/admin/users", isAdmin, async (req, res) => {
   const db = readDB();
@@ -5158,13 +5279,16 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     ["Premium keys", pkeys.length], ["Discount", discount.active ? `${discount.percent}% · until ${discount.endsAt}` : "Inactive"],
   ];
   const body = `<main class="wrap admin-page" style="padding-bottom:60px">
-    <div class="page-head"><span class="badge prem">🥷 Secret Admin</span><h1>Secret Admin</h1><p>Gestiona claves, accesos, precios y usuarios. Mensaje global se añadirá después.</p></div>
+    <div class="page-head"><span class="badge prem">🥷 Secret Admin</span><h1>Secret Admin</h1><p>Gestiona claves, accesos, baneos, precios y mensajes de los canales de logs.</p></div>
     <div class="stats">${rows.map(([k, v]) => `<div class="stat"><b>${escapeHtml(v)}</b><span>${escapeHtml(k)}</span></div>`).join("")}</div>
     <section class="admin-grid">
       <div class="box"><h3>Generar Key Premium / Premium Plus</h3><div class="admin-form"><select id="keyPlan"><option value="premium">Premium</option><option value="ultra">Premium Plus</option></select><input id="keyDuration" value="30d" placeholder="30d, 12h o lifetime"><input id="keyAmount" type="number" min="1" max="50" value="1" placeholder="Cantidad"><button class="btn btn-gold" onclick="createKeys()">Generar keys</button></div><pre id="keyOutput" class="code" style="display:none"></pre></div>
       <div class="box"><h3>Revocar key</h3><p>Elimina una key. Si ya fue usada, también retira el acceso Premium/Premium Plus vinculado.</p><div class="admin-form"><input id="revokeKey" placeholder="KYPERUM-XXXXXX-XXXXXX-XXXXXX"><button class="btn btn-ghost" onclick="revokeKey()">Revocar</button></div></div>
       <div class="box"><h3>Dar acceso sin key</h3><p>Puedes escribir un ID de Discord o elegir un usuario que ya inició sesión en la web.</p><div class="admin-form"><input id="grantUser" list="userList" placeholder="ID de Discord"><datalist id="userList"></datalist><select id="grantPlan"><option value="premium">Premium</option><option value="ultra">Premium Plus</option></select><input id="grantDuration" value="30d" placeholder="30d o lifetime"><button class="btn btn-gold" onclick="grantAccess()">Dar acceso</button></div></div>
       <div class="box"><h3>Quitar acceso sin key</h3><div class="admin-form"><input id="revokeUser" list="userList" placeholder="ID de Discord"><button class="btn btn-ghost" onclick="revokeAccess()">Quitar acceso</button></div></div>
+      <div class="box"><h3>⛔ Ban global</h3><p>Bloquea la web, paneles, keys, loaders y HWID. Puedes usar ID o seleccionar un usuario.</p><div class="admin-form"><input id="banUser" list="userList" placeholder="ID de Discord"><input id="banDuration" value="7d" placeholder="10m, 2h, 7d, 1mo, 1y o permanent"><input id="banReason" maxlength="500" placeholder="Motivo (opcional)"><button class="btn btn-gold" onclick="banUser()">Banear</button></div></div>
+      <div class="box"><h3>✅ Desbanear usuario</h3><div class="admin-form"><input id="unbanUser" list="userList" placeholder="ID de Discord"><button class="btn btn-ghost" onclick="unbanUser()">Desbanear</button></div></div>
+      <div class="box"><h3>📢 Mensaje a canales /logs</h3><p>Envía un mensaje a todos los canales que Kyperum configuró mediante <code>/logs</code>.</p><div class="admin-form"><textarea id="globalLogMessage" maxlength="2000" rows="4" placeholder="Mensaje para todos los canales de logs"></textarea><button class="btn btn-gold" onclick="sendGlobalLogMessage()">Enviar mensaje</button></div></div>
       <div class="box"><h3>Descuento de precios</h3><p>El descuento se muestra en Pricing y permanece activo hasta la fecha y hora indicadas.</p><div class="admin-form"><input id="discountPercent" type="number" min="0" max="100" value="${discount.active ? discount.percent : 10}" placeholder="Porcentaje"><input id="discountEnds" type="datetime-local"><button class="btn btn-gold" onclick="saveDiscount()">Activar descuento</button><button class="btn btn-ghost" onclick="clearDiscount()">Desactivar</button></div><p id="discountState" class="admin-hint">${discount.active ? `Activo: ${discount.percent}% hasta ${escapeHtml(discount.endsAt)}` : "Sin descuento activo"}</p></div>
     </section>
     <div class="admin-links"><a class="btn btn-ghost" href="/admin/sources">🧙 Player</a><a class="btn btn-ghost" href="/dashboard">Volver al Dashboard</a></div>
@@ -5176,6 +5300,9 @@ async function createKeys(){try{const d=await adminFetch('/api/admin/premiumkeys
 async function revokeKey(){try{const d=await adminFetch('/api/admin/premiumkeys/'+encodeURIComponent(document.getElementById('revokeKey').value.trim()),{method:'DELETE'});toast(d.revokedUserId?'Key revocada y acceso retirado':'Key eliminada','ok');setTimeout(()=>location.reload(),500)}catch(e){toast(e.message,'err')}}
 async function grantAccess(){try{const d=await adminFetch('/api/admin/access/grant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('grantUser').value,plan:document.getElementById('grantPlan').value,duration:document.getElementById('grantDuration').value})});toast('Acceso concedido a '+d.userId,'ok')}catch(e){toast(e.message,'err')}}
 async function revokeAccess(){try{const d=await adminFetch('/api/admin/access/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('revokeUser').value})});toast(d.existed?'Acceso retirado':'La cuenta no tenía acceso','ok')}catch(e){toast(e.message,'err')}}
+async function banUser(){try{const d=await adminFetch('/api/admin/ban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('banUser').value,duration:document.getElementById('banDuration').value,reason:document.getElementById('banReason').value})});toast('Usuario baneado'+(d.dmSent?' y DM enviado':''),'ok')}catch(e){toast(e.message,'err')}}
+async function unbanUser(){try{const d=await adminFetch('/api/admin/unban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('unbanUser').value})});toast(d.existed?'Usuario desbaneado':'No tenía un baneo activo','ok')}catch(e){toast(e.message,'err')}}
+async function sendGlobalLogMessage(){try{const d=await adminFetch('/api/admin/logs/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:document.getElementById('globalLogMessage').value})});toast('Mensaje enviado a '+d.sent+'/'+d.total+' canales','ok')}catch(e){toast(e.message,'err')}}
 async function saveDiscount(){try{const d=await adminFetch('/api/admin/discount',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({percent:document.getElementById('discountPercent').value,endsAt:document.getElementById('discountEnds').value})});toast('Descuento activado','ok');document.getElementById('discountState').textContent='Activo: '+d.discount.percent+'% hasta '+(d.discount.endsAt||'sin fecha');}catch(e){toast(e.message,'err')}}
 async function clearDiscount(){try{await adminFetch('/api/admin/discount',{method:'DELETE'});toast('Descuento desactivado','ok');location.reload()}catch(e){toast(e.message,'err')}}
 `;
