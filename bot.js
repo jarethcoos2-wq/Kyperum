@@ -1654,7 +1654,7 @@ async function handleInteraction(interaction) {
 
           if (isFreeMode) {
             const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
-            return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+            return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
           }
 
           const now = Date.now();
@@ -1667,8 +1667,8 @@ async function handleInteraction(interaction) {
             return interaction.editReply({ content: "❌ Your access is no longer valid. Press Get Script again.", components: [] }).catch(() => {});
           }
 
-          const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
-          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+          const loaderCode = `script_key="${validKey.key}";loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
+          return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Mobile view error:", err);
           return interaction.editReply({ content: "❌ Failed to prepare Mobile view.", components: [] }).catch(() => {});
