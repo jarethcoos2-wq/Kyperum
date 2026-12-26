@@ -56,13 +56,11 @@ console.log("🚀 Single-bot mode: one Discord bot will be started");
 
 // Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
 const OWNER_ID = "1583985367835480278";
-const BAN_APPEAL_INVITE = "https://discord.gg/KduvmYt5w";
 
 const DATA_DIR = path.join(__dirname, "data");
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
 const CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
 const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
-const BANS_FILE = path.join(DATA_DIR, "bans.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 
@@ -85,7 +83,6 @@ const storeCache = {
   keys: [],
   botconfig: {},
   blacklist: [],
-  bans: [],
   premium: {},
   hwid_cooldowns: {},
 };
@@ -162,16 +159,6 @@ function writeBlacklist(data) {
   return queuePush("blacklist", storeCache.blacklist);
 }
 
-function readBans() { return Array.isArray(storeCache.bans) ? storeCache.bans : []; }
-function writeBans(data) {
-  storeCache.bans = Array.isArray(data) ? data : [];
-  return queuePush("bans", storeCache.bans);
-}
-function getActiveBan(userId) {
-  const now = Date.now();
-  return readBans().find(b => String(b.userId) === String(userId) && (!b.expiresAt || new Date(b.expiresAt).getTime() > now)) || null;
-}
-
 function readPremium() {
   return storeCache.premium && typeof storeCache.premium === "object" ? storeCache.premium : {};
 }
@@ -195,7 +182,6 @@ async function initStoreFromServer() {
     ["keys", KEYS_FILE, []],
     ["botconfig", CONFIG_FILE, {}],
     ["blacklist", BLACKLIST_FILE, []],
-    ["bans", BANS_FILE, []],
     ["premium", PREMIUM_FILE, {}],
     ["hwid_cooldowns", HWID_COOLDOWN_FILE, {}],
   ];
@@ -350,23 +336,6 @@ function formatDuration(ms) {
   if (ms >= 3600000) return `${(ms / 3600000).toFixed(2)} hour(s)`;
   if (ms >= 60000) return `${(ms / 60000).toFixed(2)} minute(s)`;
   return `${(ms / 1000).toFixed(0)} second(s)`;
-}
-
-function parseBanDuration(input) {
-  const value = String(input || "").trim().toLowerCase();
-  if (["perma", "permanent", "forever", "lifetime", "0"].includes(value)) return null;
-  const match = value.match(/^(\d+)\s*(min|m|h|d|mo|month|months|y|year|years)$/);
-  if (!match) return NaN;
-  const n = Number(match[1]);
-  const unit = match[2];
-  const multiplier = unit === "min" || unit === "m" ? 60000
-    : unit === "h" ? 3600000
-      : unit === "d" ? 86400000
-        : ["mo", "month", "months"].includes(unit) ? 2592000000 : 31536000000;
-  return n * multiplier;
-}
-function banDurationLabel(expiresAt) {
-  return expiresAt ? `until ${new Date(expiresAt).toLocaleString()}` : "permanently";
 }
 
 // ==================== BLACKLIST HELPERS ====================
@@ -1168,19 +1137,6 @@ const commands = [
     .setName("premiuminfo")
     .setDescription("View premium info, price, and how to buy"),
 
-  new SlashCommandBuilder()
-    .setName("ban")
-    .setDescription("[OWNER ONLY] Ban a Kyperum user globally")
-    .addStringOption(o => o.setName("user_id").setDescription("Discord ID (use this or user)").setRequired(false))
-    .addUserOption(o => o.setName("user").setDescription("Select a Discord user").setRequired(false))
-    .addStringOption(o => o.setName("duration").setDescription("10m, 2h, 7d, 1mo, 1y or permanent").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
-
-  new SlashCommandBuilder()
-    .setName("unban")
-    .setDescription("[OWNER ONLY] Remove a global Kyperum ban")
-    .addStringOption(o => o.setName("user_id").setDescription("Discord ID (use this or user)").setRequired(false))
-    .addUserOption(o => o.setName("user").setDescription("Select a Discord user").setRequired(false)),
 
   new SlashCommandBuilder()
     .setName("logmessage")
@@ -2279,69 +2235,26 @@ async function handleInteraction(interaction) {
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
 
-      if (["ban", "unban", "logmessage"].includes(commandName)) {
+      if (commandName === "logmessage") {
         if (String(interaction.user.id) !== String(OWNER_ID)) {
           return interaction.reply({ content: "❌ Este comando solo puede usarlo el owner de Kyperum.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
-
-        if (commandName === "logmessage") {
-          const message = String(interaction.options.getString("message") || "").trim();
-          if (!message || message.length > 2000) return interaction.editReply({ content: "❌ El mensaje debe tener entre 1 y 2000 caracteres." }).catch(() => {});
-          const targets = new Set();
-          for (const value of Object.values(readConfig().logChannels || {})) {
-            const channelId = typeof value === "string" ? value : value?.channelId;
-            if (channelId) targets.add(String(channelId));
-          }
-          let sent = 0;
-          for (const channelId of targets) {
-            try {
-              const channel = await interaction.client.channels.fetch(channelId);
-              if (channel && typeof channel.send === "function") { await channel.send({ content: message }); sent++; }
-            } catch (err) { console.warn(`Could not send global log message to ${channelId}:`, err.message); }
-          }
-          return interaction.editReply({ content: `✅ Mensaje enviado a **${sent}/${targets.size}** canales configurados por \/logs.` }).catch(() => {});
+        const message = String(interaction.options.getString("message") || "").trim();
+        if (!message || message.length > 2000) return interaction.editReply({ content: "❌ El mensaje debe tener entre 1 y 2000 caracteres." }).catch(() => {});
+        const targets = new Set();
+        for (const value of Object.values(readConfig().logChannels || {})) {
+          const channelId = typeof value === "string" ? value : value?.channelId;
+          if (channelId) targets.add(String(channelId));
         }
-
-        const selected = interaction.options.getUser("user");
-        const rawId = interaction.options.getString("user_id")?.trim();
-        const userId = selected?.id || rawId;
-        if (!/^\d{5,30}$/.test(String(userId || ""))) return interaction.editReply({ content: "❌ Debes seleccionar un usuario o escribir un ID de Discord válido." }).catch(() => {});
-        if (commandName === "ban" && String(userId) === String(OWNER_ID)) return interaction.editReply({ content: "❌ No puedes banear al owner principal." }).catch(() => {});
-
-        if (commandName === "unban") {
-          const bans = readBans();
-          const existed = bans.some(b => String(b.userId) === String(userId));
-          writeBans(bans.filter(b => String(b.userId) !== String(userId)));
+        let sent = 0;
+        for (const channelId of targets) {
           try {
-            const user = await interaction.client.users.fetch(userId);
-            await user.send({ embeds: [new EmbedBuilder()
-              .setTitle("✅ Your Kyperum ban has been removed")
-              .setDescription(`Your access to Kyperum has been **restored**.\n\nYou can use your panels, keys, loaders and the website again.\n\nIf you have any problems, open a ticket in our Discord server.\n${BAN_APPEAL_INVITE}`)
-              .setColor(0x39E879).setTimestamp().setFooter({ text: "Kyperum" })] });
-          } catch {}
-          return interaction.editReply({ content: existed ? `✅ <@${userId}> ha sido desbaneado y recibió un DM.` : "ℹ️ Ese usuario no tenía un baneo activo." }).catch(() => {});
+            const channel = await interaction.client.channels.fetch(channelId);
+            if (channel && typeof channel.send === "function") { await channel.send({ content: message }); sent++; }
+          } catch (err) { console.warn(`Could not send global log message to ${channelId}:`, err.message); }
         }
-
-        const durationMs = parseBanDuration(interaction.options.getString("duration"));
-        if (Number.isNaN(durationMs) || (durationMs !== null && durationMs < 60000)) return interaction.editReply({ content: "❌ Duración inválida. Usa `10m`, `2h`, `7d`, `1mo`, `1y` o `permanent`." }).catch(() => {});
-        const reason = String(interaction.options.getString("reason") || "No reason provided").slice(0, 500);
-        const ban = { userId: String(userId), reason, createdAt: new Date().toISOString(), createdBy: interaction.user.id, expiresAt: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString() };
-        const bans = readBans().filter(b => String(b.userId) !== String(userId));
-        bans.push(ban);
-        writeBans(bans);
-        const premium = readPremium();
-        if (premium[String(userId)]) { delete premium[String(userId)]; writePremium(premium); }
-        let dmSent = false;
-        try {
-          const user = await interaction.client.users.fetch(userId);
-          await user.send({ embeds: [new EmbedBuilder()
-            .setTitle("⛔ You have been banned from Kyperum")
-            .setDescription(`Your access to Kyperum panels, keys, loaders and the website has been **${banDurationLabel(ban.expiresAt)} revoked**.\n\nYour device, network and linked Roblox accounts are blocked. Alt accounts and borrowed keys will not work.\n\n**Wanna appeal?** Open a ticket in our Discord server.\n${BAN_APPEAL_INVITE}`)
-            .setColor(0x39E879).addFields({ name: "Reason", value: reason }).setTimestamp().setFooter({ text: "Kyperum" })] });
-          dmSent = true;
-        } catch {}
-        return interaction.editReply({ content: `⛔ <@${userId}> ha sido baneado **${banDurationLabel(ban.expiresAt)}**.${dmSent ? " DM enviado." : " No se pudo enviar el DM."}` }).catch(() => {});
+        return interaction.editReply({ content: `✅ Mensaje enviado a **${sent}/${targets.size}** canales configurados por /logs.` }).catch(() => {});
       }
 
       if (commandName === "premiumwhitelist") {
@@ -3219,7 +3132,7 @@ async function startBot() {
       return;
     }
     try {
-      for (const name of ["keys", "botconfig", "blacklist", "bans", "premium", "hwid_cooldowns"]) {
+      for (const name of ["keys", "botconfig", "blacklist", "premium", "hwid_cooldowns"]) {
         const data = await pullStore(name);
         if (name === "keys" && Array.isArray(data)) {
           storeCache.keys = data.map((k) => ({
