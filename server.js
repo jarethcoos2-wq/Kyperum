@@ -4155,11 +4155,10 @@ ${sourceCode}`;
     }
   }
 
-  const loaderDisplay = isFreeMode
-    ? `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
-    : userScriptKey
-      ? `script_key="${userScriptKey}"\\nloadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
-      : `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`;
+  const loaderUrl = userScriptKey
+    ? `${base}/api/loader/${scriptId}.lua?key=${encodeURIComponent(userScriptKey)}`
+    : `${base}/api/loader/${scriptId}.lua`;
+  const loaderDisplay = `loadstring(game:HttpGet("${loaderUrl}"))()`;
 
   return res.status(200).send(page({
     req, title: `Kyperum • ${script.name}`, active: "", bare: true,

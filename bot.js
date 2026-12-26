@@ -1673,7 +1673,8 @@ async function handleInteraction(interaction) {
             return interaction.editReply({ content: "❌ Your access is no longer valid. Press Get Script again.", components: [] }).catch(() => {});
           }
 
-          const loaderCode = `script_key="${validKey.key}";loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
+          const loaderUrl = `${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua?key=${encodeURIComponent(validKey.key)}`;
+          const loaderCode = `loadstring(game:HttpGet("${loaderUrl}"))()`;
           return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Mobile view error:", err);
