@@ -18,3 +18,11 @@ El bot acepta `BOT_TOKEN_1` por compatibilidad, pero ignora `BOT_TOKEN_2`, `BOT_
 Los comandos principales de Discord son `/panel`, `/rolebuyer`, `/generate-key`, `/logs` y `/cookiegame`. Discord no permite espacios ni mayúsculas en nombres de comandos slash, por eso `/Generate Key` se registra como `/generate-key`. `/logs` crea o reutiliza el canal `#kyperum-registro` y publica allí los registros de ejecución sin solicitar una webhook.
 
 `/cookiegame` obliga a seleccionar un script y acepta una duración opcional de acceso para el ganador: `1m` (minutos), `1h` (horas), `1d` (días), `1mo` (meses) o `1y` (años). Sin duración, el acceso es permanente. El juego muestra una cuenta regresiva de 10 segundos; el primer usuario que pulse `🍪` recibe un loader directo sin key y el botón queda bloqueado.
+
+## Kyperum Auth — editor de Lua/Luau
+
+El editor del dashboard incluye resaltado de sintaxis, números de línea, sangría, cierre y salto sobre delimitadores, sugerencias locales, búsqueda con resaltado de coincidencias, reemplazo individual/global, importación `.lua`/`.txt`, fullscreen y diagnósticos seleccionables. Sin configurar el compilador oficial, solo se muestra una comprobación estructural local; no se presenta como compilación completa.
+
+Para habilitar la validación oficial en vivo, instala el binario `luau-compile` de [los releases oficiales de Luau](https://github.com/luau-lang/luau/releases) en el contenedor del servidor y déjalo en `PATH` o configura `LUAU_COMPILE_BIN` con su ruta absoluta. El servidor lo ejecuta con `--only-parse` y límites de tiempo/tamaño; devuelve errores de sintaxis con línea/columna y nunca ejecuta el script editado.
+
+Para habilitar Kyperum Auth AI configura `OPENAI_API_KEY` como secreto del servidor. Opcionalmente, define `OPENAI_API_BASE` (por defecto `https://api.openai.com/v1`) y `KYPERUM_AUTH_AI_MODEL` (por defecto `gpt-4o-mini`). La clave nunca se envía al navegador; el código fuente se transmite al proveedor solo cuando la persona pulsa Analyze/Ask o envía una pregunta por voz. El navegador usa Web Speech API para reconocimiento y lectura de respuestas cuando está disponible; el micrófono requiere permiso del usuario y HTTPS. Si el navegador no lo soporta, se puede seguir usando el asistente por texto.
