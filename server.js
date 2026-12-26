@@ -12,6 +12,7 @@ const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
 const { countries: COUNTRY_METADATA, languages: LANGUAGE_METADATA } = require("countries-list");
+const { inspectSourceSecurity } = require("./source-security");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -2871,10 +2872,18 @@ app.get("/api/scripts/internal/:id", requireInternalSecret, (req, res) => {
 const authLuauChecks = new Map();
 const authAssistantRequests = new Map();
 
+const SOURCE_SECURITY_MESSAGE = "This source is blocked by Kyperum's safety policy. Remove dynamic loaders, remote HTTP calls, executor-only APIs, and embedded webhook URLs.";
+function sourceSecurityBlock(source) {
+  const securityIssues = inspectSourceSecurity(source);
+  return securityIssues.length ? { error: SOURCE_SECURITY_MESSAGE, securityIssues } : null;
+}
+
 app.post("/api/auth/luau/check", requireAuth, async (req, res) => {
   const source = req.body?.source;
   if (typeof source !== "string") return res.status(400).json({ error: "Source code is required." });
   if (source.length > 100000) return res.status(413).json({ error: "Luau validation is limited to 100,000 characters." });
+  const blockedSource = sourceSecurityBlock(source);
+  if (blockedSource) return res.json({ available: false, ok: false, policyBlocked: true, error: blockedSource.error, diagnostics: blockedSource.securityIssues });
   const userId = String(req.session.user.id);
   const now = Date.now();
   const recent = (authLuauChecks.get(userId) || []).filter((time) => now - time < 60000);
@@ -3045,6 +3054,8 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
   if (!source || typeof source !== "string") return res.status(400).json({ error: "Lua source is required" });
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
+  const blockedSource = sourceSecurityBlock(source);
+  if (blockedSource) return res.status(400).json(blockedSource);
   const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
   if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
@@ -3138,6 +3149,8 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     if (source.length > MAX_SOURCE_CHARS) {
       return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
     }
+    const blockedSource = sourceSecurityBlock(source);
+    if (blockedSource) return res.status(400).json(blockedSource);
     const protectedPayload = protectSource(source, script.id);
     await saveScriptSource(script.id, protectedPayload);
     script.protected = true;
@@ -3904,6 +3917,11 @@ ${sourceCode}`;
 
     const plainSource = readScriptSource(script);
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
+    const blockedSource = sourceSecurityBlock(plainSource);
+    if (blockedSource) {
+      console.warn(`[loader] blocked unsafe source id=${scriptId} rules=${blockedSource.securityIssues.map((issue) => issue.rule).join(",")}`);
+      return sendLua("-- Kyperum: execution blocked by source safety policy. Remove remote loaders, executor-only APIs, and embedded webhook URLs.", 403);
+    }
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
     // ----- Pack part download (multi-instance safe) -----
@@ -3957,6 +3975,9 @@ ${sourceCode}`;
   }
 
   // Browser page (copy loader)
+  const pageSource = readScriptSource(script);
+  if (pageSource == null || pageSource === "") return res.status(404).type("text/plain; charset=utf-8").send("Kyperum: script source is unavailable.");
+  if (sourceSecurityBlock(pageSource)) return res.status(403).type("text/plain; charset=utf-8").send("Kyperum blocked this loader because the saved source violates its safety policy.");
   const uid = req.query.uid || null;
   let userScriptKey = null;
   if (!isFreeMode && uid) {
@@ -4357,6 +4378,7 @@ app.get("/api/public/statistics", async (req, res) => {
 app.get("/changelog", (req, res) => {
   const entries = [
     { date: "2026-12-26", title: "Kyperum Auth: editor funcional y validación real", text: "Se corrigió la generación del JavaScript inline, la sincronización al importar o abrir fuentes, el resaltado Lua, la numeración, la búsqueda con coincidencias resaltadas, el reemplazo, el salto a diagnósticos, la sangría, los pares de delimitadores y la guía de tres pasos. Se añadió validación de sintaxis con el compilador oficial `luau-compile --only-parse` (requiere instalar el binario en el servidor), además del asistente IA con correcciones aplicables (requiere configurar su API). El reconocimiento y la lectura por voz usan Web Speech y dependen del navegador, el permiso de micrófono y HTTPS." },
+    { date: "2026-12-26", title: "Bloqueo de loaders remotos y fuentes peligrosas", text: "La validación, creación, edición y obfuscación rechazan loadstring/load, solicitudes HTTP de usuario, APIs típicas de executor, módulos remotos por ID y URLs de webhooks embebidas. Los loaders guardados también se revisan al entregarlos. Se conserva aparte el mecanismo de carga de los loaders que Kyperum genera; el análisis estático reduce patrones comunes, pero no certifica que una fuente sea segura." },
     { date: "2026-12-22", title: "Acceso Free o Private por script", text: "Al crear o editar un script, ahora puedes elegir Free (público: cualquiera puede obtenerlo desde el panel de funciones o usar un loader copiado, sin key) o Private (requiere key, como antes). Private es el modo predeterminado; los scripts existentes conservan el acceso que ya tenían." },
     { date: "2026-12-22", title: "Entrega del loader más corta y sin OBF", text: "Se desactivó OBF en la entrega completa y multipart, y se retiraron sus controles y la vista previa del dashboard. El loader y las descargas por partes usan el mismo script, que sigue protegido en reposo y cifrado durante el transporte. La herramienta independiente de OBF se conserva." },
     { date: "2026-12-22", title: "Keys nuevas más cortas, sin invalidar las anteriores", text: "Las keys nuevas se generan con 24 caracteres alfanuméricos y aleatoriedad criptográfica. Las keys ya emitidas no se rotaron ni cambiaron; siguen aceptándose junto con las nuevas." },
@@ -4719,6 +4741,8 @@ app.post("/api/obf", requireAuth, (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) {
     return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
   }
+  const blockedSource = sourceSecurityBlock(source);
+  if (blockedSource) return res.status(400).json(blockedSource);
 
   const limit = obfLimitFor(userId);
   const used = getObfUsed(userId);
@@ -5110,7 +5134,7 @@ function syncAuthEditorScroll(id){var p=editorParts(id);if(!p.ta||!p.hi||!p.gut)
 function countFindMatches(source,query){if(!query)return [];var out=[],at=0;while((at=source.indexOf(query,at))!==-1){out.push(at);at+=Math.max(1,query.length);}return out;}
 function updateAuthEditor(id,validate){var p=editorParts(id);if(!p.ta||!p.hi||!p.gut||!p.diag||!p.status)return;var value=p.ta.value||'',lines=value.split('\n'),query=id==='editSource'&&$('authFind')?$('authFind').value:'';p.hi.innerHTML=highlightLua(value,query);p.gut.textContent=lines.map(function(_,i){return i+1;}).join('\n');syncAuthEditorScroll(id);var errors=localLuauDiagnostics(value);renderAuthDiagnostics(p,errors,errors.length?'Local structural check only — not a full compiler.':'Local structural check passed.');p.status.textContent=errors.length?errors.length+' local issue(s)':(value?'Local check':'Ready');updateAuthAutocomplete(id);if(validate)scheduleLuauValidation(id,value);}
 function setEditorValue(id,value,validate){var ta=$(id);if(!ta)return;ta.value=String(value||'');ta.dispatchEvent(new Event('input',{bubbles:true}));if(validate===false)updateAuthEditor(id,false);}
-function scheduleLuauValidation(id,source){clearTimeout(authValidationTimers[id]);var seq=(authValidationSequence[id]||0)+1;authValidationSequence[id]=seq;if(!source.trim()||authCompilerState==='unavailable')return;authValidationTimers[id]=setTimeout(async function(){var p=editorParts(id);if(authValidationSequence[id]!==seq)return;p.status.textContent='Checking with Luau…';try{var response=await fetch('/api/auth/luau/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source})});var data=await response.json().catch(function(){return {};});if(authValidationSequence[id]!==seq)return;if(response.status===503||data.available===false){authCompilerState='unavailable';var local=localLuauDiagnostics(source);renderAuthDiagnostics(p,local,'Official Luau compiler unavailable. Local structural check only.');p.status.textContent='Local check only';return;}if(response.status===401){p.status.textContent='Sign in to validate';renderAuthDiagnostics(p,localLuauDiagnostics(source),'Sign in to use official Luau validation.');return;}if(!response.ok){p.status.textContent='Validation unavailable';renderAuthDiagnostics(p,localLuauDiagnostics(source),data.error||'Official validation failed; showing local structural check.');return;}authCompilerState='available';var diagnostics=Array.isArray(data.diagnostics)?data.diagnostics:[];renderAuthDiagnostics(p,diagnostics,diagnostics.length?'Official Luau compiler — syntax error(s) found.':'Official Luau compiler — no syntax errors found.');p.status.textContent=diagnostics.length?diagnostics.length+' Luau error(s)':'Luau OK';}catch(error){if(authValidationSequence[id]===seq){p.status.textContent='Server validation unavailable';renderAuthDiagnostics(p,localLuauDiagnostics(source),'Could not reach official Luau compiler; showing local structural check.');}}},650);}
+function scheduleLuauValidation(id,source){clearTimeout(authValidationTimers[id]);var seq=(authValidationSequence[id]||0)+1;authValidationSequence[id]=seq;if(!source.trim()||authCompilerState==='unavailable')return;authValidationTimers[id]=setTimeout(async function(){var p=editorParts(id);if(authValidationSequence[id]!==seq)return;p.status.textContent='Checking with Luau…';try{var response=await fetch('/api/auth/luau/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source})});var data=await response.json().catch(function(){return {};});if(authValidationSequence[id]!==seq)return;if(data.policyBlocked){var policy=Array.isArray(data.diagnostics)?data.diagnostics:[];renderAuthDiagnostics(p,policy,'Blocked by Kyperum source safety policy. Remove the unsafe code listed below.');p.status.textContent='Unsafe code blocked';return;}if(response.status===503||data.available===false){authCompilerState='unavailable';var local=localLuauDiagnostics(source);renderAuthDiagnostics(p,local,'Official Luau compiler unavailable. Local structural check only.');p.status.textContent='Local check only';return;}if(response.status===401){p.status.textContent='Sign in to validate';renderAuthDiagnostics(p,localLuauDiagnostics(source),'Sign in to use official Luau validation.');return;}if(!response.ok){p.status.textContent='Validation unavailable';renderAuthDiagnostics(p,localLuauDiagnostics(source),data.error||'Official validation failed; showing local structural check.');return;}authCompilerState='available';var diagnostics=Array.isArray(data.diagnostics)?data.diagnostics:[];renderAuthDiagnostics(p,diagnostics,diagnostics.length?'Official Luau compiler — syntax error(s) found.':'Official Luau compiler — no syntax errors found.');p.status.textContent=diagnostics.length?diagnostics.length+' Luau error(s)':'Luau OK';}catch(error){if(authValidationSequence[id]===seq){p.status.textContent='Server validation unavailable';renderAuthDiagnostics(p,localLuauDiagnostics(source),'Could not reach official Luau compiler; showing local structural check.');}}},650);}
 function jumpToAuthLine(id,line,column){var p=editorParts(id);if(!p.ta)return;var lines=p.ta.value.split('\n'),offset=0;for(var i=0;i<Math.max(0,line-1)&&i<lines.length;i++)offset+=lines[i].length+1;offset+=Math.max(0,(column||1)-1);p.ta.focus();p.ta.setSelectionRange(Math.min(offset,p.ta.value.length),Math.min(offset,p.ta.value.length));var lineHeight=parseFloat(getComputedStyle(p.ta).lineHeight)||20;p.ta.scrollTop=Math.max(0,(line-1)*lineHeight-p.ta.clientHeight/2);syncAuthEditorScroll(id);}
 function insertAtCursor(ta,text){var start=ta.selectionStart,end=ta.selectionEnd;ta.value=ta.value.slice(0,start)+text+ta.value.slice(end);ta.selectionStart=ta.selectionEnd=start+text.length;ta.dispatchEvent(new Event('input',{bubbles:true}));}
 function updateAuthAutocomplete(id){var p=editorParts(id);if(!p.ta||!p.suggestions)return;var before=p.ta.value.slice(0,p.ta.selectionStart),match=/([A-Za-z_][A-Za-z0-9_]*)$/.exec(before);if(!match||match[1].length<2){p.suggestions.innerHTML='';return;}var prefix=match[1].toLowerCase(),items=authCompletionWords.filter(function(word){return word.toLowerCase().indexOf(prefix)===0&&word!==match[1];}).slice(0,7);p.suggestions.innerHTML=items.map(function(word){return '<button type="button" data-completion="'+word+'">'+word+'</button>';}).join('');}
