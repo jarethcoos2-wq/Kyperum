@@ -4085,8 +4085,20 @@ ${sourceCode}`;
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
     const blockedSource = sourceSecurityBlock(plainSource);
     if (blockedSource) {
-      console.warn(`[loader] blocked unsafe source id=${scriptId} rules=${blockedSource.securityIssues.map((issue) => issue.rule).join(",")}`);
-      return sendLua("-- Kyperum: execution blocked by source safety policy. Remove remote loaders, executor-only APIs, and embedded webhook URLs.", 403);
+      const details = blockedSource.securityIssues
+        .map((issue) => `${issue.rule} (line ${issue.line})`)
+        .join(", ");
+      const message = `Kyperum blocked this source by safety policy: ${details}`;
+      console.warn(`[loader] blocked unsafe source id=${scriptId} rules=${details}`);
+      const diagnosticLua = `local _km_message = ${JSON.stringify(message)}
+warn(_km_message)
+local _km_players = game:GetService("Players")
+local _km_localPlayer = _km_players and _km_players.LocalPlayer
+if _km_localPlayer then _km_localPlayer:Kick("[Kyperum] Source blocked; see executor output") end
+return`;
+      // Return a runnable diagnostic (200) so HttpGet does not discard the
+      // response as an HTTP error before warn() can explain the block.
+      return sendLua(diagnosticLua);
     }
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
