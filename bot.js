@@ -1614,6 +1614,7 @@ async function handleInteraction(interaction) {
       let sid = null;
       const cid = interaction.customId || "";
       if (cid.startsWith("get_script:")) sid = cid.split(":")[2] || null;
+      else if (cid.startsWith("mobile_view:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_role:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("reset_hwid:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_stats:")) sid = cid.split(":")[1] || null;
@@ -1632,6 +1633,47 @@ async function handleInteraction(interaction) {
     // ==================== BUTTONS ====================
     if (interaction.isButton()) {
       const customId = interaction.customId;
+
+      if (customId.startsWith("mobile_view:")) {
+        if (!interaction.deferred && !interaction.replied) {
+          await interaction.deferUpdate().catch(() => {});
+        }
+        try {
+          const scriptId = customId.slice("mobile_view:".length);
+          let isFreeMode = false;
+          try {
+            const freeModeRes = await axios.get(`${CONFIG.apiBase}/api/freemode/${interaction.guildId}/${scriptId}`, {
+              headers: internalHeaders, timeout: 4000
+            });
+            isFreeMode = freeModeRes.data.freeMode === true;
+          } catch (err) {
+            console.error(`❌ mobile view freemode check failed: ${describeAxiosError(err)}`);
+            const cfg = readConfig()[interaction.guildId] || {};
+            isFreeMode = cfg.freeMode && cfg.freeMode[scriptId] === true;
+          }
+
+          if (isFreeMode) {
+            const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
+            return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+          }
+
+          const now = Date.now();
+          const activeKeys = readKeys()
+            .filter(k => String(k.userId) === String(interaction.user.id) && String(k.scriptId) === String(scriptId))
+            .filter(k => !k.expiry || new Date(k.expiry).getTime() >= now);
+          const validKey = activeKeys.find(k => k.source === "cookiegame") || activeKeys[0];
+
+          if (!validKey) {
+            return interaction.editReply({ content: "❌ Your access is no longer valid. Press Get Script again.", components: [] }).catch(() => {});
+          }
+
+          const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
+          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+        } catch (err) {
+          console.error("Mobile view error:", err);
+          return interaction.editReply({ content: "❌ Failed to prepare Mobile view.", components: [] }).catch(() => {});
+        }
+      }
 
       if (customId.startsWith("get_script:")) {
         if (!interaction.deferred && !interaction.replied) {
@@ -1653,9 +1695,19 @@ async function handleInteraction(interaction) {
             isFreeMode = cfg.freeMode && cfg.freeMode[scriptId] === true;
           }
 
+          const mobileRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`mobile_view:${scriptId}`)
+              .setLabel("Mobile view")
+              .setEmoji("📱")
+              .setStyle(ButtonStyle.Success)
+          );
+
           if (isFreeMode) {
-            const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
-            return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
+            return interaction.editReply({
+              content: "📱 Pulsa **Mobile view** para recibir únicamente el loader.",
+              components: [mobileRow]
+            }).catch(() => {});
           }
 
           const keys = readKeys();
@@ -1670,8 +1722,10 @@ async function handleInteraction(interaction) {
             return restrictedAccessReply(interaction, parts[1], matchingKeys.length > 0);
           }
 
-          const loaderCode = `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`;
-          return interaction.editReply({ content: `\`\`\`lua\n${loaderCode}\n\`\`\`` }).catch(() => {});
+          return interaction.editReply({
+            content: "📱 Pulsa **Mobile view** para recibir únicamente la key y el loader.",
+            components: [mobileRow]
+          }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
