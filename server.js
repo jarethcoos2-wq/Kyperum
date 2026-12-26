@@ -2317,12 +2317,35 @@ html[dir="rtl"] .nav-links a:hover{transform:translateX(-2px)}
 .dashboard-library-area{position:sticky;top:24px}
 .dashboard-library-area .scripts{grid-template-columns:1fr}
 .dashboard-head{margin-top:25px}
+.home-hero{padding:34px 0 18px;gap:18px;align-items:stretch}
+.home-hero-copy{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:35px 34px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,rgba(183,255,71,.045),rgba(13,21,16,.88) 55%,rgba(9,17,12,.96))}
+.home-hero-copy::after{content:"";position:absolute;right:-95px;bottom:-130px;width:270px;height:270px;border:1px solid rgba(183,255,71,.11);border-radius:50%;box-shadow:0 0 0 30px rgba(183,255,71,.018),0 0 0 65px rgba(183,255,71,.012);pointer-events:none}
+.home-hero-copy>*{position:relative;z-index:1}
+.home-hero-copy h1{font-size:clamp(37px,4.5vw,60px);letter-spacing:-2.4px}
+.home-hero .term{height:100%;min-height:330px;margin:0;align-self:stretch}
+.home-metrics-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 24px;border:1px solid var(--line);border-radius:14px;background:rgba(13,21,16,.62);overflow:hidden}
+.home-metrics-strip>div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:3px 12px;padding:16px 20px;border-right:1px solid var(--line)}
+.home-metrics-strip>div:last-child{border-right:0}
+.home-metrics-strip span{grid-column:1/-1;color:var(--mute2);font:700 9px var(--mono);letter-spacing:.13em}
+.home-metrics-strip b{font:700 25px 'Sora',sans-serif;letter-spacing:-.7px}
+.home-metrics-strip small{color:var(--mute);font-size:12px}
+.pricing-architecture{display:grid;grid-template-columns:minmax(210px,.62fr) minmax(0,1.75fr);gap:22px;align-items:start;margin-top:12px}
+.pricing-rail{position:sticky;top:25px;padding:25px 22px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(155deg,rgba(183,255,71,.055),var(--panel) 62%)}
+.pricing-rail-label{color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em}
+.pricing-rail h2{margin-top:14px;font:700 23px/1.22 'Sora',sans-serif;letter-spacing:-.8px}
+.pricing-rail>p{margin-top:10px;color:var(--mute);font-size:13px;line-height:1.7}
+.pricing-current{display:grid;gap:7px;margin-top:24px;padding-top:19px;border-top:1px solid var(--line)}
+.pricing-current span{color:var(--mute2);font:700 9px var(--mono);letter-spacing:.11em}.pricing-current b{font:700 17px 'Sora',sans-serif}
+.pricing-flow{display:grid;gap:10px;margin-top:20px}.pricing-flow span{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px}
+.pricing-flow i{display:grid;place-items:center;width:24px;height:24px;border:1px solid rgba(183,255,71,.2);border-radius:8px;color:var(--gold);font:700 9px var(--mono);font-style:normal}
+.pricing-plan-board{min-width:0}.pricing-plan-board .plans{margin-top:0}.pricing-note{margin:12px 0 24px;color:var(--mute);font-size:12px}
+.pricing-architecture+.buy{margin-top:34px}
 html[dir="rtl"] .changelog-list{padding-left:0;padding-right:25px;border-left:0;border-right:1px solid rgba(183,255,71,.22)}
 html[dir="rtl"] .changelog-item{border-radius:15px 5px 5px 15px}
 html[dir="rtl"] .changelog-item::before{left:auto;right:-31px}
-@media(max-width:1050px){.workspace-bar{margin:0 24px}.dashboard-workspace{grid-template-columns:minmax(0,1fr) minmax(270px,.85fr);gap:14px}.dashboard-create-area,.dashboard-library-area{padding:16px}}
-@media(max-width:860px){.workspace-bar{height:54px;margin:0 auto;width:min(1220px,calc(100% - 30px))}.changelog-layout,.statistics-board{grid-template-columns:1fr}.changelog-aside{position:relative;top:auto;display:grid;grid-template-columns:1fr auto;gap:0 20px}.changelog-aside .aside-label,.changelog-aside h2,.changelog-aside p{grid-column:1}.changelog-aside .aside-count{grid-column:2;grid-row:1/4;align-self:center;margin:0;padding:0 0 0 18px;border:0;border-left:1px solid var(--line)}.dashboard-workspace{grid-template-columns:1fr}.dashboard-library-area{position:static}.dashboard-library-area .scripts{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}}
-@media(max-width:600px){.workspace-bar{height:48px}.workspace-caption{display:none}.workspace-tools{font-size:10px}.changelog-layout{gap:18px}.changelog-aside{padding:19px}.changelog-aside h2{font-size:19px}.changelog-aside .aside-count b{font-size:23px}.changelog-list{padding-left:18px}.changelog-item{padding:18px;margin-bottom:11px}.changelog-item::before{left:-24px;top:23px;width:9px;height:9px}.statistics-board{gap:10px}.stats-hero{min-height:205px;padding:22px}.stats-hero b{margin-top:20px}.dashboard-workspace{gap:13px;margin-top:20px}.dashboard-create-area,.dashboard-library-area{padding:14px;border-radius:14px}}
+@media(max-width:1050px){.workspace-bar{margin:0 24px}.dashboard-workspace{grid-template-columns:minmax(0,1fr) minmax(270px,.85fr);gap:14px}.dashboard-create-area,.dashboard-library-area{padding:16px}.pricing-architecture{grid-template-columns:minmax(185px,.56fr) minmax(0,1.65fr);gap:14px}.pricing-rail{padding:21px 18px}}
+@media(max-width:860px){.workspace-bar{height:54px;margin:0 auto;width:min(1220px,calc(100% - 30px))}.changelog-layout,.statistics-board,.pricing-architecture{grid-template-columns:1fr}.changelog-aside{position:relative;top:auto;display:grid;grid-template-columns:1fr auto;gap:0 20px}.changelog-aside .aside-label,.changelog-aside h2,.changelog-aside p{grid-column:1}.changelog-aside .aside-count{grid-column:2;grid-row:1/4;align-self:center;margin:0;padding:0 0 0 18px;border:0;border-left:1px solid var(--line)}.dashboard-workspace{grid-template-columns:1fr}.dashboard-library-area{position:static}.dashboard-library-area .scripts{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}.pricing-rail{position:relative;top:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.7fr);gap:0 20px}.pricing-rail-label,.pricing-rail h2,.pricing-rail>p{grid-column:1}.pricing-current{grid-column:2;grid-row:1/3;align-self:center;margin:0;padding:0 0 0 18px;border:0;border-left:1px solid var(--line)}.pricing-flow{grid-column:1/-1;grid-template-columns:repeat(3,1fr);padding-top:16px;border-top:1px solid var(--line)}}
+@media(max-width:600px){.workspace-bar{height:48px}.workspace-caption{display:none}.workspace-tools{font-size:10px}.changelog-layout{gap:18px}.changelog-aside{padding:19px}.changelog-aside h2{font-size:19px}.changelog-aside .aside-count b{font-size:23px}.changelog-list{padding-left:18px}.changelog-item{padding:18px;margin-bottom:11px}.changelog-item::before{left:-24px;top:23px;width:9px;height:9px}.statistics-board{gap:10px}.stats-hero{min-height:205px;padding:22px}.stats-hero b{margin-top:20px}.dashboard-workspace{gap:13px;margin-top:20px}.dashboard-create-area,.dashboard-library-area{padding:14px;border-radius:14px}.home-hero{padding:24px 0 14px}.home-hero-copy{padding:25px 20px;border-radius:15px}.home-hero-copy h1{font-size:clamp(36px,10vw,50px)}.home-hero .term{min-height:265px}.home-metrics-strip{grid-template-columns:1fr 1fr;margin-bottom:10px}.home-metrics-strip>div{padding:13px 14px;border-bottom:1px solid var(--line)}.home-metrics-strip>div:nth-child(2){border-right:0}.home-metrics-strip>div:nth-child(n+3){border-bottom:0}.home-metrics-strip b{font-size:21px}.pricing-architecture{gap:12px}.pricing-rail{padding:19px 17px;grid-template-columns:1fr 1fr;gap:0 12px}.pricing-rail h2{font-size:20px}.pricing-rail>p{font-size:12px}.pricing-current{grid-column:2;grid-row:1/3;padding-left:12px}.pricing-current b{font-size:14px}.pricing-flow{gap:8px}.pricing-flow span{font-size:10px;align-items:flex-start;flex-direction:column;gap:5px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 `;
 
@@ -4558,8 +4581,8 @@ app.get("/", (req, res) => {
 
   const body = `
 <main class="wrap">
-  <section class="hero">
-    <div>
+  <section class="hero home-hero">
+    <div class="home-hero-copy">
       <div class="badge free" style="margin-bottom:18px;border-color:rgba(183,255,71,.3);color:var(--gold)">⚡ Built for Roblox script sellers</div>
       <h1>Protect your Lua scripts.<br><em>Control every key.</em></h1>
       <p class="lead">Keep your source on Kyperum's server, deliver it only to buyers with a valid key, and bind each key to one device. Manage access from Discord.</p>
@@ -4567,12 +4590,6 @@ app.get("/", (req, res) => {
         <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
         <a class="btn btn-ghost" href="/pricing">See pricing</a>
         <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
-      </div>
-      <div class="hero-stats">
-        <div><b>${nScripts}</b><span>scripts protected</span></div>
-        <div><b>${nUsers}</b><span>developers</span></div>
-        <div><b>${nKeys}</b><span>keys issued</span></div>
-        <div><b>${nGuilds}</b><span>Discord servers</span></div>
       </div>
     </div>
     <div class="term" aria-label="Example loader session">
@@ -4588,6 +4605,12 @@ app.get("/", (req, res) => {
       </div>
     </div>
   </section>
+  <div class="home-metrics-strip" aria-label="Kyperum platform totals">
+    <div><span>PROTECTED</span><b>${nScripts}</b><small>scripts</small></div>
+    <div><span>CREATORS</span><b>${nUsers}</b><small>developers</small></div>
+    <div><span>ACCESS</span><b>${nKeys}</b><small>keys issued</small></div>
+    <div><span>NETWORK</span><b>${nGuilds}</b><small>Discord servers</small></div>
+  </div>
 
   <section class="section" id="features">
     <div class="split">
@@ -4628,14 +4651,26 @@ app.get("/", (req, res) => {
 app.get("/pricing", (req, res) => {
   const user = req.session && req.session.user;
   const currentPrices = pricingLabels();
+  const accountPlan = user ? planLabel(String(user.id)) : "Free access";
   const body = `
 <main class="wrap">
   <div class="page-head">
     <h1 data-i18n="pricing.title">Pricing</h1>
     <p data-i18n="pricing.intro">Start free. Upgrade when you need more scripts and more control over who can use them.</p>
   </div>
-  ${planCards(user)}
-  <p style="margin:12px 0 24px;color:var(--mute);font-size:12px" data-i18n="pricing.currencyNote">Local prices are estimates based on periodically updated exchange rates. Final price is confirmed by Kyperum staff.</p>
+  <div class="pricing-architecture">
+    <aside class="pricing-rail">
+      <span class="pricing-rail-label">ACCESS MODEL</span>
+      <h2>Built to scale with your scripts.</h2>
+      <p>Choose a capacity level. Your scripts, panels and OBF limits follow the plan on your Kyperum account.</p>
+      <div class="pricing-current"><span>YOUR CURRENT LEVEL</span><b>${escapeHtml(accountPlan)}</b></div>
+      <div class="pricing-flow"><span><i>01</i> Start on Free</span><span><i>02</i> Expand on Premium</span><span><i>03</i> Remove limits on Plus</span></div>
+    </aside>
+    <div class="pricing-plan-board">
+      ${planCards(user)}
+      <p class="pricing-note" data-i18n="pricing.currencyNote">Local prices are estimates based on periodically updated exchange rates. Final price is confirmed by Kyperum staff.</p>
+    </div>
+  </div>
 
   <div class="buy">
     <div class="box">
