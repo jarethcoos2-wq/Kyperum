@@ -1234,7 +1234,10 @@ function normalizeObfMode(mode) {
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
 }
 function getScriptObfMode(script) {
-  return normalizeObfMode(script && script.obfMode);
+  // Scripts always deliver with Mercury (Estándar). The other OBF modes
+  // (Kyperum/Luau51/Light/Strong) live only in the standalone /obf page.
+  // Legacy obfMode values are ignored here on purpose.
+  return "mercury";
 }
 function obfuscateForScript(source, script) {
   const mode = getScriptObfMode(script);
@@ -3516,7 +3519,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
   const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
   if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
-  const obfMode = normalizeObfMode(req.body.obfMode || req.body.obfuscator || "mercury");
+  const obfMode = "mercury"; // al crear un script solo va Mercury (Estándar)
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
@@ -3587,7 +3590,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   }
 
   if (req.body.obfMode !== undefined || req.body.obfuscator !== undefined) {
-    script.obfMode = normalizeObfMode(req.body.obfMode || req.body.obfuscator);
+    script.obfMode = "mercury"; // al crear/editar un script solo va Mercury (Estándar)
   } else if (!script.obfMode) {
     script.obfMode = getScriptObfMode(script);
   }
@@ -5115,7 +5118,7 @@ app.get("/obf", requireAuth, (req, res) => {
     active: "obf",
     body: `
 <main class="wrap obf-page" style="padding:40px 0 60px">
-  <div class="h-row"><h2>Ofuscador</h2><div class="ln"></div></div>
+  <div class="h-row"><h2>OBF Script</h2><div class="ln"></div></div>
   <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
     Paste or upload a Lua script, obfuscate it, and download the result.
     This is a standalone tool — separate from Discord protect / panels.
@@ -5147,21 +5150,14 @@ app.get("/obf", requireAuth, (req, res) => {
 
   <section class="form obf-form">
     <input id="obfName" placeholder="Output filename (optional) e.g. myhub_obf" value="script_obf">
-    <label class="l" for="obfMode" style="margin-top:12px">Ofuscador</label>
+    <label class="l" for="obfMode" style="margin-top:12px">Obfuscation mode</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (Recomendado)</option>
-      <option value="kyperum">Kyperum Obf</option>
+      <option value="kyperum" selected>Kyperum Obf (default)</option>
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
       <option value="strong">Strong (Kyperum + heavier look)</option>
-      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
-      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
     </select>
-    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Protección (Mercury) Estándar — VM + cifrado multicapa, sin strings legibles. Recomendado para loaders.</p>
-    <div id="obfProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="obfProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
-      <p id="obfProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El source no se puede sacar leyendo el archivo.</p>
-    </div>
+    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
     <div class="file-row">
       <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .txt file</label>
       <input id="obfFile" type="file" accept=".lua,.txt,text/plain">
@@ -5187,35 +5183,21 @@ function readObfFile(input){
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
 
 var MODE_DESC={
-  mercury:'Protección (Mercury) Estándar — VM + cifrado multicapa, sin strings legibles. Recomendado para loaders.',
-  kyperum:'Kyperum Obf — VM personalizada + cifrado en varias capas',
+  kyperum:'Default — custom VM + multi-layer encrypt (strongest menu option)',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
   strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)'
 };
-var PROT_DESC={
-  mercury:['Protección (Mercury) · Estándar','Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El source no se puede sacar leyendo el archivo.'],
-  kyperum:['Protección (Kyperum) · Estándar','VM personalizada de Kyperum con cifrado multicapa y renombrado total.'],
-  luau51:['Protección (Luau 5.1) · Estándar','Compatible con Lua 5.1 y Luau, sin APIs especiales. Ideal si tu executor es limitado.'],
-  light:['Protección (Light) · Compatible','XOR + base64 mínimo para máxima compatibilidad en cualquier executor.'],
-  strong:['Protección (Strong) · Reforzada','Kyperum Obf con relleno extra de señuelos: archivo más grande, más difícil de revisar a simple vista.']
-};
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
-  function syncProtection(){
-    if(!sel)return;
-    var v=sel.value;
-    if(desc)desc.textContent=MODE_DESC[v]||'';
-    var t=$('obfProtectionTitle'), d=$('obfProtectionDesc'), box=$('obfProtectionBox');
-    if(t&&d&&PROT_DESC[v]){ t.textContent=PROT_DESC[v][0]; d.textContent=PROT_DESC[v][1]; }
-    if(box)box.style.display=PROT_DESC[v]?'block':'none';
+  if(sel&&desc){
+    sel.addEventListener('change',function(){ desc.textContent=MODE_DESC[sel.value]||''; });
   }
-  if(sel){ sel.addEventListener('change',syncProtection); syncProtection(); }
 })();
 async function runObf(){
   var source=$('obfSource').value;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
-  var mode=($('obfMode')&&$('obfMode').value)||'mercury';
+  var mode=($('obfMode')&&$('obfMode').value)||'kyperum';
   if(!source.trim()){toast('Paste or upload a Lua script first','err');return;}
   var b=$('obfBtn'); b.disabled=true; b.textContent='Obfuscating...';
   try{
@@ -5268,7 +5250,7 @@ app.post("/api/obf", requireAuth, (req, res) => {
 
   let out;
   try {
-    out = obfuscateByMode(source, mode || "mercury");
+    out = obfuscateByMode(source, mode || "kyperum");
   } catch (e) {
     console.error("standalone obf failed:", e);
     return res.status(500).json({ error: "Obfuscation failed" });
@@ -5562,19 +5544,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l" for="scriptObfuscator">Ofuscador</label>
-    <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (Recomendado)</option>
-      <option value="kyperum">Kyperum Obf</option>
-      <option value="luau51">Luau / Lua 5.1</option>
-      <option value="light">Light (max compatibility)</option>
-      <option value="strong">Strong (Kyperum + heavier look)</option>
-      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
-      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
-    </select>
+    <label class="l">Ofuscador</label>
+    <div style="border:1px solid var(--line2);background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b style="color:#4ade80">Mercury (Recomendado)</b></div>
     <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="scriptProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
       <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
+      <p style="color:var(--mute);font-size:12px;line-height:1.6;margin:8px 0 0">Próximo obfuscador 1 — pronto · Próximo obfuscador 2 — pronto</p>
     </div>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
@@ -5624,19 +5599,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l" for="editObfuscator">Ofuscador</label>
-    <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury">Mercury (Recomendado)</option>
-      <option value="kyperum">Kyperum Obf</option>
-      <option value="luau51">Luau / Lua 5.1</option>
-      <option value="light">Light (max compatibility)</option>
-      <option value="strong">Strong (Kyperum + heavier look)</option>
-      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
-      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
-    </select>
+    <label class="l">Ofuscador</label>
+    <div style="border:1px solid var(--line2);background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b style="color:#4ade80">Mercury (Recomendado)</b></div>
     <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="editProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
       <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
+      <p style="color:var(--mute);font-size:12px;line-height:1.6;margin:8px 0 0">Próximo obfuscador 1 — pronto · Próximo obfuscador 2 — pronto</p>
     </div>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
@@ -5726,14 +5694,13 @@ function syncProtection(selectId,titleId,descId,boxId){
   if(d)d.textContent=p[1];
 }
 function initObfSelectors(){
-  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}
-  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');});}
+  // Al crear/editar un script el ofuscador es fijo: Mercury (Estándar).
+  // Los espacios de los 2 próximos obfuscadores se activan cuando el usuario los pase.
 }
-initObfSelectors();
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
-  var obfMode=($('scriptObfuscator')&&$('scriptObfuscator').value)||'mercury';
+  var obfMode='mercury';
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
@@ -5769,7 +5736,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'); if(eo){eo.value=d.obfMode||'mercury'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');}
+    // El ofuscador de un script siempre es Mercury (Estándar); no hay selector en editar.
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -5785,7 +5752,7 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var obfMode=($('editObfuscator')&&$('editObfuscator').value)||'mercury';
+    var obfMode='mercury';
     var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
