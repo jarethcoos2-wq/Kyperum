@@ -1317,6 +1317,61 @@ function obfuscateForScript(source, script) {
   return source;
 }
 
+const EXFUSCATOR_BIN_CANDIDATES = [
+  process.env.EXFUSCATOR_BIN,
+  path.join(__dirname, "ExFuscator-main", "ExFuscator", "exfuscator"),
+  path.join(__dirname, "bin", "exfuscator"),
+].filter(Boolean);
+
+function findExfuscatorBinary() {
+  return EXFUSCATOR_BIN_CANDIDATES.find(candidate => {
+    try { return fs.statSync(candidate).isFile(); } catch { return false; }
+  }) || null;
+}
+
+function exfuscatorPresetFor(script, sourceBytes) {
+  const profile = mercuryProfile(getScriptObfMode(script), sourceBytes);
+  if (!profile.large) return "light";
+  if (profile.level === "maximo") return "maximum";
+  if (profile.level === "minimo") return "light";
+  return "medium";
+}
+
+async function obfuscateForScriptNative(source, script) {
+  const input = String(source || "");
+  if (!input.trim()) return input;
+  const binary = findExfuscatorBinary();
+  if (!binary) {
+    console.warn("[obf] ExFuscator native binary unavailable; using protected JS VM fallback.");
+    return obfuscateForScript(input, script);
+  }
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-exf-"));
+  const inputPath = path.join(tempDir, "input.lua");
+  const outputPath = path.join(tempDir, "output.lua");
+  const reportPath = path.join(tempDir, "report.json");
+  const sourceBytes = Buffer.byteLength(input, "utf8");
+  const mode = getScriptObfMode(script);
+  const seed = crypto.createHash("sha256")
+    .update(`kyperum-exfuscator:${script?.id || "standalone"}:${mode}:`)
+    .update(input, "utf8").digest().readBigUInt64BE(0).toString();
+  const preset = exfuscatorPresetFor(script, sourceBytes);
+  try {
+    fs.writeFileSync(inputPath, input, "utf8");
+    await execFileAsync(binary, [inputPath, "--preset", preset, "--seed", seed,
+      "--envlock", "roblox-lite", "--watermark", `Kyperum:${script?.id || "standalone"}`,
+      "--compression", "auto", "--report", reportPath, "--output", outputPath, "--quiet"],
+      { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    const protectedSource = fs.readFileSync(outputPath, "utf8");
+    if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
+    return protectedSource;
+  } catch (error) {
+    console.error(`[obf] ExFuscator failed for ${script?.id || "standalone"} (${preset}):`, error.message);
+    return obfuscateForScript(input, script);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 function createObfRandomBytes(seedBuf) {
   if (!seedBuf) return (size) => crypto.randomBytes(size);
   const seed = Buffer.isBuffer(seedBuf) ? seedBuf : Buffer.from(String(seedBuf));

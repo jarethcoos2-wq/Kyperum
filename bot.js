@@ -1730,8 +1730,8 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: "📱 Pulsa **Mobile view** para recibir únicamente la key y el loader.",
-            components: [mobileRow]
+            content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader:**\n\`\`\`lua\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua?key=${encodeURIComponent(validKey.key)}"))()\n\`\`\``,
+            components: []
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
