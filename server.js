@@ -1038,19 +1038,26 @@ local ${v.code}={${codeLua}}
 local ${v.decoy}={${decoyLua}}
 local ${v.pa}={${poolA}}
 local ${v.pb}={${poolB}}
-local function ${v.xor}(a,c)
-  a=math.floor(a)%256
-  c=math.floor(c)%256
-  local r,p=0,1
-  for _=1,8 do
-    local x,y=a%2,c%2
-    if x~=y then r=r+p end
-    a=(a-x)/2
-    c=(c-y)/2
-    p=p*2
+local ${v.xor}=(function()
+  if bit32 and bit32.bxor then
+    local bx=bit32.bxor
+    return function(a,c) return bx(a%256,c%256) end
   end
-  return r
-end
+  local T={}
+  for a=0,255 do
+    for c=0,255 do
+      local x,y,r,p=a,c,0,1
+      for _=1,8 do
+        if x%2~=y%2 then r=r+p end
+        x=(x-x%2)/2
+        y=(y-y%2)/2
+        p=p*2
+      end
+      T[a*256+c]=r
+    end
+  end
+  return function(a,c) return T[(a%256)*256+(c%256)] end
+end)()
 local function ${v.umul}(a,b)
   a=a%4294967296
   b=b%4294967296
