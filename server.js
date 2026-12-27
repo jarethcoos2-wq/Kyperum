@@ -3435,14 +3435,42 @@ app.post("/api/auth/luau/check", requireAuth, async (req, res) => {
   }
 });
 
+
+// Proveedor de IA: gratis por defecto (Groq o Gemini), compatible OpenAI.
+// Prioridad: GROQ_API_KEY -> GEMINI_API_KEY (AIza...) -> OPENAI_API_KEY.
+// Variables opcionales: OPENAI_API_BASE, KYPERUM_CHAT_AI_MODEL, KYPERUM_AUTH_AI_MODEL, OPENAI_MODEL.
+function resolveAiProvider(kind) {
+  const explicitBase = String(process.env.OPENAI_API_BASE || process.env.OPENAI_BASE_URL || "").trim();
+  const groqKey = String(process.env.GROQ_API_KEY || "").trim();
+  const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const openaiKey = String(process.env.OPENAI_API_KEY || "").trim();
+  let apiKey = "", base = "", provider = "";
+  if (groqKey) { apiKey = groqKey; base = "https://api.groq.com/openai/v1"; provider = "Groq (gratis)"; }
+  else if (geminiKey) { apiKey = geminiKey; base = "https://generativelanguage.googleapis.com/v1beta/openai"; provider = "Gemini (gratis)"; }
+  else if (openaiKey) { apiKey = openaiKey; base = "https://api.openai.com/v1"; provider = "OpenAI"; }
+  if (explicitBase) base = explicitBase;
+  const cleanBase = String(base || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : cleanBase + "/chat/completions";
+  let model = "";
+  if (kind === "chat") model = process.env.KYPERUM_CHAT_AI_MODEL || process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "";
+  else model = process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "";
+  if (!model) {
+    if (groqKey) model = "llama-3.3-70b-versatile";
+    else if (geminiKey) model = "gemini-2.0-flash";
+    else model = "gpt-4o-mini";
+  }
+  return { apiKey, endpoint, model, provider };
+}
+
 app.post("/api/auth/assistant", requireAuth, async (req, res) => {
   const source = req.body?.source;
   const question = String(req.body?.question || "").trim();
   if (typeof source !== "string") return res.status(400).json({ error: "Source code is required." });
   if (source.length > 40000) return res.status(413).json({ error: "AI analysis is limited to 40,000 characters of source code." });
   if (question.length > 2000) return res.status(413).json({ error: "The question is too long." });
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "The AI assistant is not configured. Set OPENAI_API_KEY on the server." });
+  const ai = resolveAiProvider("auth");
+  const apiKey = ai.apiKey;
+  if (!apiKey) return res.status(503).json({ error: "AI is not configured. Set GROQ_API_KEY (free) or GEMINI_API_KEY (free) or OPENAI_API_KEY on the server." });
 
   const userId = String(req.session.user.id);
   const now = Date.now();
@@ -3451,9 +3479,8 @@ app.post("/api/auth/assistant", requireAuth, async (req, res) => {
   recent.push(now);
   authAssistantRequests.set(userId, recent);
 
-  const configuredBase = String(process.env.OPENAI_API_BASE || process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const endpoint = configuredBase.endsWith("/chat/completions") ? configuredBase : configuredBase + "/chat/completions";
-  const model = process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const endpoint = ai.endpoint;
+  const model = ai.model;
   const diagnostics = String(req.body?.diagnostics || "").slice(0, 3000);
   const prompt = question || "Analyze this Luau source for syntax and logic issues. Explain the most important issue and provide a corrected, ready-to-use version in a fenced ```lua code block when a correction is appropriate.";
   try {
@@ -3497,16 +3524,16 @@ app.post("/api/chat-ai", requireAuth, async (req, res) => {
     image = req.body.image;
   }
   if (!question && !source && !image) return res.status(400).json({ error: "Escribe una pregunta, pega el error de tu source o comparte tu pantalla una vez." });
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "La IA aún no está configurada en el servidor. El dueño debe configurar OPENAI_API_KEY." });
+  const ai = resolveAiProvider("chat");
+  const apiKey = ai.apiKey;
+  if (!apiKey) return res.status(503).json({ error: "La IA aún no está configurada. El dueño debe poner GROQ_API_KEY (gratis) o GEMINI_API_KEY (gratis) en Railway." });
   const userId = String(req.session.user.id);
   const now = Date.now();
   const recent = (chatAiRequests.get(userId) || []).filter((time) => now - time < 300000);
   if (recent.length >= 15) return res.status(429).json({ error: "Límite de IA alcanzado. Espera unos minutos e inténtalo de nuevo." });
   recent.push(now); chatAiRequests.set(userId, recent);
-  const configuredBase = String(process.env.OPENAI_API_BASE || process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const endpoint = configuredBase.endsWith("/chat/completions") ? configuredBase : configuredBase + "/chat/completions";
-  const model = process.env.KYPERUM_CHAT_AI_MODEL || process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const endpoint = ai.endpoint;
+  const model = ai.model;
   const userParts = [{ type: "text", text: `${question || "Mira lo que me sale ahí y arregla el problema que se ve."}\n\nDiagnósticos actuales:\n${diagnostics || "Ninguno"}` }];
   if (source) userParts.push({ type: "text", text: `Source actual:\n\`\`\`lua\n${source}\n\`\`\`` });
   if (image) userParts.push({ type: "image_url", image_url: { url: image, detail: "high" } });
@@ -3527,11 +3554,11 @@ app.post("/api/chat-ai", requireAuth, async (req, res) => {
     if (!response.ok) {
       const detail = String(payload?.error?.message || payload?.error?.code || payload?.message || "").slice(0, 300);
       const code = String(payload?.error?.code || payload?.error?.type || "");
-      let hint = "Revisa OPENAI_API_KEY, el modelo y el endpoint en Railway.";
-      if (response.status === 401) hint = "La clave OPENAI_API_KEY parece inválida o está incompleta. Crea una clave nueva en OpenAI, cópiala completa con el botón Copy y pégala en Railway.";
+      let hint = "Revisa GROQ_API_KEY/GEMINI_API_KEY (gratis) o OPENAI_API_KEY, el modelo y el endpoint en Railway.";
+      if (response.status === 401) hint = "La clave del proveedor parece inválida o está incompleta. Si usas Groq/Gemini (gratis), crea una clave nueva y pégala completa en Railway como GROQ_API_KEY o GEMINI_API_KEY.";
       else if (response.status === 403) hint = "OpenAI rechazó la clave/modelo (403). Revisa que la clave tenga permisos y que el modelo exista en tu cuenta.";
-      else if (response.status === 404) hint = "El modelo configurado no existe o el endpoint es incorrecto. Usa KYPERUM_CHAT_AI_MODEL=gpt-4o-mini y OPENAI_API_BASE=https://api.openai.com/v1.";
-      else if (response.status === 429 || /billing|quota|insufficient/i.test(detail + " " + code)) hint = "Falta saldo/crédito en OpenAI o se alcanzó el límite. Agrega billing en platform.openai.com y revisa tus límites de uso.";
+      else if (response.status === 404) hint = "El modelo configurado no existe o el endpoint es incorrecto. Con Groq usa KYPERUM_CHAT_AI_MODEL=llama-3.3-70b-versatile; con Gemini usa gemini-2.0-flash; con OpenAI usa gpt-4o-mini.";
+      else if (response.status === 429 || /billing|quota|insufficient/i.test(detail + " " + code)) hint = "Se alcanzó el límite gratuito del proveedor (429). Espera un momento o cambia de proveedor gratis (Groq <-> Gemini). Si usas OpenAI de pago, revisa tu saldo/billing.";
       console.error("Chat AI provider error:", response.status, code, detail);
       return res.status(502).json({ error: `La IA rechazó la solicitud (HTTP ${response.status}${code ? " · " + code : ""}). ${detail ? detail + " " : ""}${hint}` });
     }
