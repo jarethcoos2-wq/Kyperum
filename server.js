@@ -829,10 +829,25 @@ function isScriptFree(script, botConfig = readBotConfig()) {
 // - Roll key split across 2 vars + reconstructed inline
 // - Header comment randomized or omitted entirely
 // - Seed values encoded via arithmetic expression, not raw integer literals
+const MERCURY_LARGE_FILE_BYTES = 500 * 1024;
+const MERCURY_LEVEL_PROFILES = {
+  minimo: { paddingRate: 0.21, engine: "light" },
+  estandar: { paddingRate: 0.27, engine: "mercury" },
+  maximo: { paddingRate: 0.32, engine: "strong" },
+};
+
+function mercuryProfile(mode, sourceBytes) {
+  const level = mode === "mercury-minimo" ? "minimo" : mode === "mercury-maximo" ? "maximo" : "estandar";
+  const profile = MERCURY_LEVEL_PROFILES[level];
+  const large = sourceBytes >= MERCURY_LARGE_FILE_BYTES;
+  return { level, large, paddingRate: large ? profile.paddingRate : 0, engine: profile.engine };
+}
+
 function obfuscateLua(plainSource, seedBuf, opts) {
   const src = String(plainSource || "");
   if (!src.trim()) return src;
   const heavy = !!(opts && opts.heavy);
+  const paddingRate = Number.isFinite(opts && opts.paddingRate) ? Math.max(0, Math.min(1, opts.paddingRate)) : (heavy ? 0.32 : 0.27);
 
   // An optional seed makes transformations deterministic for tests; normal
   // standalone OBF calls use crypto.randomBytes for fresh output.
@@ -945,14 +960,16 @@ function obfuscateLua(plainSource, seedBuf, opts) {
     for (let i = 0; i < n; i++) s += A[rndU32() % A.length];
     return s;
   }
-  const decoyN = heavy ? Math.min(50, 12 + Math.floor(src.length / 1500)) : Math.min(20, 8 + Math.floor(src.length / 3000));
+  const decoyN = paddingRate > 0
+    ? Math.min(250, Math.max(8, Math.ceil((src.length / 1024) * paddingRate)))
+    : 0;
   const decoys = Array.from({ length: decoyN }, () => `[=[${rndStr(100 + rndU32() % 180)}]=]`);
-  const poolSize = heavy ? 96 : 48;
+  const poolSize = paddingRate > 0 ? Math.round(32 + paddingRate * 200) : 24;
   const poolA = Array.from({ length: poolSize }, () => rndU32() % 256).join(",");
   const poolB = Array.from({ length: poolSize }, () => rndU32() % 1e6).join(",");
 
   const v = {};
-  for (const k of ["ls","k0","k1","k2","km0","km1","km2","s0","s1","s2","m0","m1","m2","a0","a1","a2",
+  for (const k of ["ls","up","k0","k1","k2","km0","km1","km2","s0","s1","s2","m0","m1","m2","a0","a1","a2",
     "roll","rA","rB","chunks","ord","code","bx","xf","b64","layer","st","pc","n","decoy","pa","pb","tmp"]) {
     v[k] = id();
   }
@@ -1011,6 +1028,7 @@ function obfuscateLua(plainSource, seedBuf, opts) {
   return `${header}
 return(function()
 local ${v.ls}=loadstring or load
+local ${v.up}=table.unpack or unpack
 if type(${v.ls})~="function" then
   local e=(_ENV or _G)
   if type(e)=="table" then ${v.ls}=e.loadstring or e.load end
@@ -1094,11 +1112,11 @@ local function ${v.b64}(data)
         ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
         ni=ni+1; nums[ni]=(v3%4)*64+v4
       end
-      if ni>=1998 then out[#out+1]=string.char(table.unpack(nums)); nums={}; ni=0 end
+      if ni>=1998 then out[#out+1]=string.char(${v.up}(nums)); nums={}; ni=0 end
       i=i+4
     end
   end
-  if ni>0 then out[#out+1]=string.char(table.unpack(nums)) end
+  if ni>0 then out[#out+1]=string.char(${v.up}(nums)) end
   return table.concat(out)
 end
 local function ${v.layer}(raw,key,st,mul,add)
@@ -1121,7 +1139,7 @@ local function ${v.layer}(raw,key,st,mul,add)
       st=((mlo*a1+((mlo*a2+mhi*a1)%65536)*65536)+add)%4294967296
       chunk[j]=xf(bs[j],key[((i-1)%32)+1],bx(math.floor(st/256)%256,((i-1)*67+13)%256),math.floor(st/65536)%256)
     end
-    out[#out+1]=string.char(table.unpack(chunk))
+    out[#out+1]=string.char(${v.up}(chunk))
   end
   return table.concat(out)
 end
@@ -1168,7 +1186,7 @@ while ${v.pc}<=${v.n} do
         local i=base+j-1
         chunk[j]=${v.xf}(bs[j],${v.roll}[((i-1)%16)+1],((i-1)*31)%256)
       end
-      out[#out+1]=string.char(table.unpack(chunk))
+      out[#out+1]=string.char(${v.up}(chunk))
     end
     ${v.st}[1]=table.concat(out)
   elseif op==${OP.DEC2} then
@@ -1287,8 +1305,10 @@ function obfuscateForScript(source, script) {
       .update(`kyperum-obf:${script && script.id}:${mode}:`)
       .update(String(source || ""), "utf8")
       .digest();
-    const engineMode = mode === "mercury-minimo" ? "light" : mode === "mercury-maximo" ? "strong" : "mercury";
-    const out = obfuscateByMode(source, engineMode, seedBuf);
+    const profile = mercuryProfile(mode, Buffer.byteLength(String(source || ""), "utf8"));
+    const out = profile.engine === "light"
+      ? obfuscateLuaLight(source, seedBuf)
+      : obfuscateLua(source, seedBuf, { heavy: profile.level === "maximo", paddingRate: profile.paddingRate });
     if (out && String(out).trim()) return out;
     console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}; falling back to original source`);
   } catch (e) {
@@ -1347,6 +1367,7 @@ function obfuscateLuaLight(plainSource, seedBuf) {
   const keyLua = Array.from(key).join(",");
   const partsLua = parts.map((p, i) => `[${i + 1}]=[=[${p}]=]`).join(",");
   return `-- This Obfuscate Generated By Kyperum https://discord.gg/SqRbmuXXc
+local _unpack=table.unpack or unpack
 -- Mode: Light
 local ${K}={${keyLua}}
 local ${S}=${seed}
@@ -1378,11 +1399,11 @@ local function ${D}(data)
         ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
         ni=ni+1; nums[ni]=(v3%4)*64+v4
       end
-      if ni>=1998 then out[#out+1]=string.char(table.unpack(nums)); nums={}; ni=0 end
+      if ni>=1998 then out[#out+1]=string.char(_unpack(nums)); nums={}; ni=0 end
       i=i+4
     end
   end
-  if ni>0 then out[#out+1]=string.char(table.unpack(nums)) end
+  if ni>0 then out[#out+1]=string.char(_unpack(nums)) end
   return table.concat(out)
 end
 local ${U}=nil
@@ -1427,7 +1448,7 @@ local function ${L}()
       st=(((1103515245%65536)*a1+(((1103515245%65536)*a2+math.floor(1103515245/65536)*a1)%65536)*65536)+12345)%4294967296
       chunk[j]=xf(bs[j],${K}[((i-1)%16)+1],st%256)
     end
-    out[#out+1]=string.char(table.unpack(chunk))
+    out[#out+1]=string.char(_unpack(chunk))
   end
   return table.concat(out)
 end
@@ -1494,7 +1515,7 @@ end
 local function ${v.umul}(a,b)
   a=a%4294967296; b=b%4294967296
   local a1=a%65536; local a2=math.floor(a/65536)
-  local b1=b%65536; local b2=b%65536
+  local b1=b%65536; local b2=math.floor(b/65536)
   local low=a1*b1
   local mid=a1*b2+a2*b1
   return (low+(mid%65536)*65536)%4294967296
