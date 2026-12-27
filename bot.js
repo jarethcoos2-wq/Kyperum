@@ -1660,7 +1660,7 @@ async function handleInteraction(interaction) {
 
           if (isFreeMode) {
             const loaderCode = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()`;
-            return interaction.editReply({ content: `🎮 **Mobile loader**\n\n\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+            return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
           }
 
           const now = Date.now();
@@ -1675,7 +1675,7 @@ async function handleInteraction(interaction) {
 
           const loaderUrl = `${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua?key=${encodeURIComponent(validKey.key)}`;
           const loaderCode = `loadstring(game:HttpGet("${loaderUrl}"))()`;
-          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n🎮 **Mobile loader**\n\n\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+          return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Mobile view error:", err);
           return interaction.editReply({ content: "❌ Failed to prepare Mobile view.", components: [] }).catch(() => {});
@@ -1705,14 +1705,14 @@ async function handleInteraction(interaction) {
           const mobileRow = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
               .setCustomId(`mobile_view:${scriptId}`)
-              .setLabel("Mobile")
-              .setEmoji("🎮")
+              .setLabel("Mobile view")
+              .setEmoji("📱")
               .setStyle(ButtonStyle.Success)
           );
 
           if (isFreeMode) {
             return interaction.editReply({
-              content: "🎮 Pulsa **Mobile** para copiar/recibir únicamente el loader.",
+              content: "📱 Pulsa **Mobile view** para recibir únicamente el loader.",
               components: [mobileRow]
             }).catch(() => {});
           }
@@ -1730,7 +1730,7 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: "🎮 Pulsa **Mobile** para copiar/recibir el loader con la key incluida.",
+            content: "📱 Pulsa **Mobile view** para recibir únicamente el loader.",
             components: [mobileRow]
           }).catch(() => {});
         } catch (err) {
