@@ -68,7 +68,7 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== PREMIUM HELPERS ====================
 const PREMIUM_INFO = {
-  discord: "https://discord.gg/q3y5zQdSK",
+  discord: "https://discord.gg/SqRbmuXXc",
   priceIDR: "Rp 20.000",
   priceUSD: "$2",
   ultraPriceIDR: "Rp 50.000",
