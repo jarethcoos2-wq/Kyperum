@@ -2567,6 +2567,66 @@ body[data-view="profile"] .profile-grid>.profile-card{border-radius:5px 18px 5px
 }
 
 
+/* Responsive repairs and refined plan/account compositions. */
+body[data-view="dashboard"] .dashboard-workspace{grid-template-columns:minmax(0,1fr)}
+body[data-view="dashboard"] .dashboard-library-area{position:static;top:auto}
+body[data-view="dashboard"] .dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-view="dashboard"] .dashboard-stats .stat:nth-child(2){border-right:0}
+body[data-view="dashboard"] .dashboard-stats .stat:nth-child(-n+2){border-bottom:1px solid var(--line)}
+body[data-view="dashboard"] .dashboard-stats .stat:nth-last-child(-n+2){border-bottom:0}
+
+body[data-view="pricing"] .pricing-architecture{display:block}
+body[data-view="pricing"] .pricing-rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.42fr);grid-template-areas:"label current" "title current" "copy current" "flow flow";gap:8px 34px;align-items:center;margin-bottom:22px;padding:30px 34px;border-radius:30px 6px 30px 6px;background:radial-gradient(ellipse at 100% 0,rgba(183,255,71,.12),transparent 38%),linear-gradient(120deg,rgba(183,255,71,.055),rgba(13,21,16,.92))}
+body[data-view="pricing"] .pricing-rail:after{display:none}
+body[data-view="pricing"] .pricing-rail-label{grid-area:label}
+body[data-view="pricing"] .pricing-rail h2{grid-area:title;max-width:620px;margin-top:4px;font-size:clamp(24px,3vw,34px);letter-spacing:-1.2px}
+body[data-view="pricing"] .pricing-rail>p{grid-area:copy;max-width:620px;margin:0}
+body[data-view="pricing"] .pricing-current{grid-area:current;align-self:center;margin:0;padding:18px 20px;border:1px solid rgba(183,255,71,.2);border-radius:18px 5px 18px 5px;background:rgba(5,12,7,.48)}
+body[data-view="pricing"] .pricing-flow{grid-area:flow;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px;padding-top:17px;border-top:1px solid var(--line)}
+body[data-view="pricing"] .pricing-flow span{align-items:center;font-size:12px}
+body[data-view="pricing"] .pricing-plan-board .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+body[data-view="pricing"] .pricing-plan-board .plan{display:flex;flex-direction:column;min-width:0;min-height:100%;padding:27px 24px;border-radius:8px 24px 8px 24px}
+body[data-view="pricing"] .pricing-plan-board .plan h3{font-size:20px}
+body[data-view="pricing"] .pricing-plan-board .plan ul{flex:1;margin:19px 0 24px}
+body[data-view="pricing"] .pricing-plan-board .plan>.btn{margin-top:auto}
+body[data-view="pricing"] .pricing-plan-board .plan.prem{transform:none}
+body[data-view="pricing"] .pricing-plan-board .plan-featured{position:relative;transform:translateY(-7px);border-color:rgba(183,255,71,.72);background:radial-gradient(ellipse at 100% 0,rgba(183,255,71,.1),transparent 45%),linear-gradient(155deg,rgba(183,255,71,.035),var(--panel) 55%);box-shadow:0 22px 58px rgba(0,0,0,.3),0 0 32px rgba(183,255,71,.1)}
+body[data-view="pricing"] .pricing-plan-board .plan-featured:hover{transform:translateY(-11px)}
+body[data-view="pricing"] .pricing-plan-board .plan-plus .badge{background:var(--grad-gold)!important;color:#10170c}
+body[data-view="pricing"] .pricing-plan-board .plan-plus .price{color:var(--gold)}
+body[data-view="pricing"] .pricing-architecture+.buy{margin-top:28px}
+body[data-view="pricing"] .pricing-note{margin:14px 0 0;padding:11px 14px;border-left:2px solid rgba(183,255,71,.45);background:rgba(183,255,71,.035)}
+
+body[data-view="appearance"] .appearance-color-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,130px);gap:12px;align-items:start;width:100%;max-width:560px}
+body[data-view="appearance"] #appearancePanelColor{width:100%!important;max-width:100%;min-width:0;flex:1}
+body[data-view="redeem"] .redeem-page{min-height:0}
+
+@media(max-width:980px){
+  body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body[data-view="pricing"] .pricing-plan-board .plan-featured{transform:none}
+  body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:1/-1;width:min(100%,620px);justify-self:center}
+}
+@media(max-width:860px){
+  body[data-view="dashboard"] .dashboard-workspace{grid-template-columns:minmax(0,1fr)}
+  body[data-view="dashboard"] .dashboard-library-area{position:static;top:auto}
+  body[data-view="dashboard"] .dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body[data-view="pricing"] .pricing-rail{grid-template-columns:minmax(0,1fr) minmax(190px,.5fr);gap:8px 20px}
+  body[data-view="pricing"] .pricing-current{padding:15px}
+}
+@media(max-width:720px){
+  body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:1fr}
+  body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:auto;width:100%}
+  body[data-view="pricing"] .pricing-rail{grid-template-columns:minmax(0,1fr);grid-template-areas:"label" "title" "copy" "current" "flow";gap:10px;padding:24px 22px}
+  body[data-view="pricing"] .pricing-current{padding:13px 15px}
+  body[data-view="pricing"] .pricing-flow{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:14px}
+  body[data-view="pricing"] .pricing-flow span{align-items:flex-start;flex-direction:column;gap:6px;font-size:11px}
+  body[data-view="pricing"] .pricing-plan-board .plan{min-height:0;padding:23px 20px}
+}
+@media(max-width:420px){
+  body[data-view="appearance"] .appearance-color-layout{grid-template-columns:minmax(0,1fr) minmax(100px,.55fr);gap:8px}
+  body[data-view="appearance"] .obf-rail{padding:18px}
+}
+
 `;
 
 const SHARED_JS = `
@@ -2693,7 +2753,7 @@ function planCards(currentUser) {
     ? `<div class="alert gold" style="grid-column:1/-1;margin:0 0 2px">🏷️ Descuento activo del <b>${prices.discount.percent}%</b> hasta <b>${escapeHtml(prices.discount.endsAt)}</b></div>`
     : "";
   return `
-<div class="plans" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">${discountNotice}
+<div class="plans pricing-plans">${discountNotice}
   <div class="plan">
     <h3>Free</h3>
     <div class="price">$0 <small>forever</small></div>
@@ -2710,7 +2770,7 @@ function planCards(currentUser) {
     </ul>
     ${freeBtn}
   </div>
-  <div class="plan prem">
+  <div class="plan prem plan-premium">
     <h3>Premium <span class="badge prem">K</span></h3>
     <div class="price"><span class="localized-price" data-price-idr="${prices.premiumIdrAmount}" data-price-usd="${prices.premiumUsdAmount}">${prices.premiumIdr} / ${prices.premiumUsd}</span></div>
     <div class="note">More slots and full seller tools.</div>
@@ -2724,8 +2784,8 @@ function planCards(currentUser) {
     </ul>
     ${premBtn}
   </div>
-  <div class="plan prem" style="border-color:rgba(57,232,121,.55);box-shadow:0 0 0 1px rgba(57,232,121,.25)">
-    <h3>Premium Plus <span class="badge prem" style="background:linear-gradient(135deg,#4ade80,#16a34a)">⚡</span></h3>
+  <div class="plan plan-featured plan-plus">
+    <h3>Premium Plus <span class="badge prem">⚡</span></h3>
     <div class="price"><span class="localized-price" data-price-idr="${prices.ultraIdrAmount}" data-price-usd="${prices.ultraUsdAmount}">${prices.ultraIdr} / ${prices.ultraUsd}</span></div>
     <div class="note">Unlimited everything — scripts, panels, OBF.</div>
     <ul>
@@ -5211,7 +5271,7 @@ app.get("/appearance", requireAuth, (req, res) => {
         </div>
         <p style="margin:0;color:var(--mute);font-size:12px">Pulsa «Subir imagen», elige el archivo y luego aplica el perfil para cambiar el avatar del bot solo en el servidor seleccionado.</p>
         <label for="appearancePanelColor"><b>Color del embed del panel de funciones</b> <span class="badge prem">Premium + Premium Plus</span></label>
-        <div style="display:grid;grid-template-columns:minmax(180px,1fr) 130px;gap:14px;align-items:start;max-width:520px">
+        <div class="appearance-color-layout">
           <div id="appearanceColorField" role="slider" aria-label="Saturación y brillo del color" aria-valuetext="Color seleccionado" tabindex="0" style="height:150px;border-radius:10px;position:relative;cursor:crosshair;touch-action:none;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(145,100%,50%));border:1px solid var(--line2);${premium ? "" : "opacity:.5;pointer-events:none"}"><span id="appearanceColorMarker" style="position:absolute;left:100%;top:0;width:14px;height:14px;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px #000;transform:translate(-50%,-50%);pointer-events:none"></span></div>
           <div style="display:grid;gap:10px"><label for="appearanceHue"><b style="font-size:12px">Tono</b></label><input id="appearanceHue" type="range" min="0" max="360" value="145" aria-label="Tono del color" style="width:100%;${premium ? "" : "pointer-events:none;opacity:.5"}" ${premium ? "" : "disabled"}><label for="appearancePanelColor"><b style="font-size:12px">Código HEX</b></label><div style="display:flex;align-items:center;gap:6px"><span id="appearanceColorSwatch" style="width:28px;height:28px;border-radius:6px;background:#2ecc71;border:1px solid var(--line2)"></span><input id="appearancePanelColor" type="text" value="#2ecc71" maxlength="7" inputmode="text" aria-label="Código hexadecimal del color" style="width:94px;text-transform:uppercase" ${premium ? "" : "disabled"}></div></div>
         </div>
