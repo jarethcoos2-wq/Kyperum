@@ -1440,7 +1440,12 @@ ${v.r}()
 }
 
 function obfuscateByMode(source, mode, seedBuf) {
-  const m = String(mode || "kyperum").toLowerCase().trim();
+  const m = String(mode || "mercury").toLowerCase().trim();
+  if (m === "mercury" || m === "mercury-standard" || m === "mercury_estandar" || m === "estandar" || m === "standard") {
+    // Protección (Mercury) Estándar: mismo motor VM de Kyperum con salida estilo Mercury
+    // (VM + cifrado, sin strings legibles). Los próximos obfuscadores se agregan aquí.
+    return obfuscateLua(source, seedBuf);
+  }
   if (m === "light") return obfuscateLuaLight(source, seedBuf);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source, seedBuf);
   if (m === "strong") {
@@ -5064,7 +5069,7 @@ app.get("/obf", requireAuth, (req, res) => {
     active: "obf",
     body: `
 <main class="wrap obf-page" style="padding:40px 0 60px">
-  <div class="h-row"><h2>OBF Script</h2><div class="ln"></div></div>
+  <div class="h-row"><h2>Ofuscador</h2><div class="ln"></div></div>
   <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
     Paste or upload a Lua script, obfuscate it, and download the result.
     This is a standalone tool — separate from Discord protect / panels.
@@ -5096,14 +5101,21 @@ app.get("/obf", requireAuth, (req, res) => {
 
   <section class="form obf-form">
     <input id="obfName" placeholder="Output filename (optional) e.g. myhub_obf" value="script_obf">
-    <label class="l" for="obfMode" style="margin-top:12px">Obfuscation mode</label>
+    <label class="l" for="obfMode" style="margin-top:12px">Ofuscador</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="kyperum" selected>Kyperum Obf (default)</option>
+      <option value="mercury" selected>Mercury (Recomendado)</option>
+      <option value="kyperum">Kyperum Obf</option>
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
       <option value="strong">Strong (Kyperum + heavier look)</option>
+      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
+      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
     </select>
-    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
+    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Protección (Mercury) Estándar — VM + cifrado multicapa, sin strings legibles. Recomendado para loaders.</p>
+    <div id="obfProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
+      <b id="obfProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
+      <p id="obfProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El source no se puede sacar leyendo el archivo.</p>
+    </div>
     <div class="file-row">
       <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .txt file</label>
       <input id="obfFile" type="file" accept=".lua,.txt,text/plain">
@@ -5129,21 +5141,35 @@ function readObfFile(input){
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
 
 var MODE_DESC={
-  kyperum:'Default — custom VM + multi-layer encrypt (strongest menu option)',
+  mercury:'Protección (Mercury) Estándar — VM + cifrado multicapa, sin strings legibles. Recomendado para loaders.',
+  kyperum:'Kyperum Obf — VM personalizada + cifrado en varias capas',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
   strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)'
 };
+var PROT_DESC={
+  mercury:['Protección (Mercury) · Estándar','Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El source no se puede sacar leyendo el archivo.'],
+  kyperum:['Protección (Kyperum) · Estándar','VM personalizada de Kyperum con cifrado multicapa y renombrado total.'],
+  luau51:['Protección (Luau 5.1) · Estándar','Compatible con Lua 5.1 y Luau, sin APIs especiales. Ideal si tu executor es limitado.'],
+  light:['Protección (Light) · Compatible','XOR + base64 mínimo para máxima compatibilidad en cualquier executor.'],
+  strong:['Protección (Strong) · Reforzada','Kyperum Obf con relleno extra de señuelos: archivo más grande, más difícil de revisar a simple vista.']
+};
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
-  if(sel&&desc){
-    sel.addEventListener('change',function(){ desc.textContent=MODE_DESC[sel.value]||''; });
+  function syncProtection(){
+    if(!sel)return;
+    var v=sel.value;
+    if(desc)desc.textContent=MODE_DESC[v]||'';
+    var t=$('obfProtectionTitle'), d=$('obfProtectionDesc'), box=$('obfProtectionBox');
+    if(t&&d&&PROT_DESC[v]){ t.textContent=PROT_DESC[v][0]; d.textContent=PROT_DESC[v][1]; }
+    if(box)box.style.display=PROT_DESC[v]?'block':'none';
   }
+  if(sel){ sel.addEventListener('change',syncProtection); syncProtection(); }
 })();
 async function runObf(){
   var source=$('obfSource').value;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
-  var mode=($('obfMode')&&$('obfMode').value)||'kyperum';
+  var mode=($('obfMode')&&$('obfMode').value)||'mercury';
   if(!source.trim()){toast('Paste or upload a Lua script first','err');return;}
   var b=$('obfBtn'); b.disabled=true; b.textContent='Obfuscating...';
   try{
@@ -5196,7 +5222,7 @@ app.post("/api/obf", requireAuth, (req, res) => {
 
   let out;
   try {
-    out = obfuscateByMode(source, mode || "kyperum");
+    out = obfuscateByMode(source, mode || "mercury");
   } catch (e) {
     console.error("standalone obf failed:", e);
     return res.status(500).json({ error: "Obfuscation failed" });
