@@ -829,9 +829,10 @@ function isScriptFree(script, botConfig = readBotConfig()) {
 // - Roll key split across 2 vars + reconstructed inline
 // - Header comment randomized or omitted entirely
 // - Seed values encoded via arithmetic expression, not raw integer literals
-function obfuscateLua(plainSource, seedBuf) {
+function obfuscateLua(plainSource, seedBuf, opts) {
   const src = String(plainSource || "");
   if (!src.trim()) return src;
+  const heavy = !!(opts && opts.heavy);
 
   // An optional seed makes transformations deterministic for tests; normal
   // standalone OBF calls use crypto.randomBytes for fresh output.
@@ -944,14 +945,15 @@ function obfuscateLua(plainSource, seedBuf) {
     for (let i = 0; i < n; i++) s += A[rndU32() % A.length];
     return s;
   }
-  const decoyN = Math.min(50, 10 + Math.floor(src.length / 1000));
+  const decoyN = heavy ? Math.min(50, 12 + Math.floor(src.length / 1500)) : Math.min(20, 8 + Math.floor(src.length / 3000));
   const decoys = Array.from({ length: decoyN }, () => `[=[${rndStr(100 + rndU32() % 180)}]=]`);
-  const poolA = Array.from({ length: 48 }, () => rndU32() % 256).join(",");
-  const poolB = Array.from({ length: 48 }, () => rndU32() % 1e6).join(",");
+  const poolSize = heavy ? 96 : 48;
+  const poolA = Array.from({ length: poolSize }, () => rndU32() % 256).join(",");
+  const poolB = Array.from({ length: poolSize }, () => rndU32() % 1e6).join(",");
 
   const v = {};
   for (const k of ["ls","k0","k1","k2","km0","km1","km2","s0","s1","s2","m0","m1","m2","a0","a1","a2",
-    "roll","rA","rB","chunks","ord","code","xor","b64","layer","umul","st","pc","n","decoy","pa","pb","tmp"]) {
+    "roll","rA","rB","chunks","ord","code","bx","xf","b64","layer","st","pc","n","decoy","pa","pb","tmp"]) {
     v[k] = id();
   }
 
@@ -1038,78 +1040,90 @@ local ${v.code}={${codeLua}}
 local ${v.decoy}={${decoyLua}}
 local ${v.pa}={${poolA}}
 local ${v.pb}={${poolB}}
-local ${v.xor}=(function()
-  if bit32 and bit32.bxor then
-    local bx=bit32.bxor
-    return function(a,c) return bx(a%256,c%256) end
-  end
-  local T={}
-  for a=0,255 do
-    for c=0,255 do
+local ${v.bx}=nil
+local ${v.xf}=nil
+if bit32 and bit32.bxor then
+  ${v.bx}=bit32.bxor
+  ${v.xf}=function(a,c,d,e) return bit32.bxor(a%256,c%256,d%256,(e or 0)%256) end
+else
+  local NT={}
+  for a=0,15 do
+    NT[a]={}
+    for c=0,15 do
       local x,y,r,p=a,c,0,1
-      for _=1,8 do
+      for _=1,4 do
         if x%2~=y%2 then r=r+p end
         x=(x-x%2)/2
         y=(y-y%2)/2
         p=p*2
       end
-      T[a*256+c]=r
+      NT[a][c]=r
     end
   end
-  return function(a,c) return T[(a%256)*256+(c%256)] end
-end)()
-local function ${v.umul}(a,b)
-  a=a%4294967296
-  b=b%4294967296
-  local a1=a%65536
-  local a2=math.floor(a/65536)%65536
-  local b1=b%65536
-  local b2=math.floor(b/65536)%65536
-  local low=a1*b1
-  local mid=a1*b2+a2*b1
-  return (low+(mid%65536)*65536)%4294967296
+  local function nx(a,c)
+    a=a%256;c=c%256
+    return NT[math.floor(a/16)][math.floor(c/16)]*16+NT[a%16][c%16]
+  end
+  ${v.xf}=nx
+  ${v.bx}=function(a,c,d,e) return nx(nx(nx(a,c),d),e or 0) end
 end
 local function ${v.b64}(data)
+  local T={}
   local A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local L={}
-  for i=1,#A do L[string.sub(A,i,i)]=i-1 end
-  data=string.gsub(tostring(data or ""),"[^A-Za-z0-9%+/=]","")
-  local out,val,bits={},0,0
-  for i=1,#data do
-    local ch=string.sub(data,i,i)
-    if ch=="=" then break end
-    local f=L[ch]
-    if f then
-      val=val*64+f
-      bits=bits+6
-      if bits>=8 then
-        bits=bits-8
-        local d=2^bits
-        out[#out+1]=string.char(math.floor(val/d)%256)
-        val=val%d
+  for i=1,64 do T[string.byte(A,i)]=i-1 end
+  local d=tostring(data or "")
+  local out,nums,ni={}, {},0
+  local n=#d
+  local i=1
+  while i<=n do
+    local b1,b2,b3,b4=string.byte(d,i,i+3)
+    local v1,v2=T[b1],T[b2]
+    if v1==nil or v2==nil then
+      i=i+1
+    else
+      local v3,v4=T[b3],T[b4]
+      if v3==nil then
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        break
+      elseif v4==nil then
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
+        break
+      else
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
+        ni=ni+1; nums[ni]=(v3%4)*64+v4
       end
+      if ni>=1998 then out[#out+1]=string.char(table.unpack(nums)); nums={}; ni=0 end
+      i=i+4
     end
   end
+  if ni>0 then out[#out+1]=string.char(table.unpack(nums)) end
   return table.concat(out)
 end
 local function ${v.layer}(raw,key,st,mul,add)
-  local chunks,buf,bi={},{},0
+  local bx=${v.bx}
+  local xf=${v.xf}
+  local mlo=mul%65536
+  local mhi=math.floor(mul/65536)
+  local out={}
+  local n=#raw
   st=st%4294967296
-  for i=1,#raw do
-    st=(${v.umul}(mul,st)+add)%4294967296
-    local k=key[((i-1)%32)+1]
-    local drift=${v.xor}(math.floor(st/256),(i-1)*67+13)
-    local hi=${v.xor}(math.floor(st/65536),0)
-    bi=bi+1
-    buf[bi]=string.char(${v.xor}(${v.xor}(${v.xor}(string.byte(raw,i),k),drift),hi))
-    if bi>=4096 then
-      chunks[#chunks+1]=table.concat(buf)
-      buf={}
-      bi=0
+  for base=1,n,2000 do
+    local e=base+1999
+    if e>n then e=n end
+    local bs={string.byte(raw,base,e)}
+    local chunk={}
+    for j=1,#bs do
+      local i=base+j-1
+      local a1=st%65536
+      local a2=math.floor(st/65536)
+      st=((mlo*a1+((mlo*a2+mhi*a1)%65536)*65536)+add)%4294967296
+      chunk[j]=xf(bs[j],key[((i-1)%32)+1],bx(math.floor(st/256)%256,((i-1)*67+13)%256),math.floor(st/65536)%256)
     end
+    out[#out+1]=string.char(table.unpack(chunk))
   end
-  if bi>0 then chunks[#chunks+1]=table.concat(buf) end
-  return table.concat(chunks)
+  return table.concat(out)
 end
 pcall(function() if #${v.pa}==99999 then print(${v.decoy}[1]) end end)
 local ${v.st}={}
@@ -1143,15 +1157,19 @@ while ${v.pc}<=${v.n} do
     ${v.st}[1]=${v.b64}(${v.st}[1])
   elseif op==${OP.ROLL} then
     local raw=${v.st}[1]
-    local out,buf,bi={},{},0
-    for i=1,#raw do
-      local b=string.byte(raw,i)
-      b=${v.xor}(${v.xor}(b,${v.roll}[((i-1)%16)+1]),((i-1)*31)%256)
-      bi=bi+1
-      buf[bi]=string.char(b)
-      if bi>=4096 then out[#out+1]=table.concat(buf) buf={} bi=0 end
+    local out={}
+    local rn=#raw
+    for base=1,rn,2000 do
+      local e=base+1999
+      if e>rn then e=rn end
+      local bs={string.byte(raw,base,e)}
+      local chunk={}
+      for j=1,#bs do
+        local i=base+j-1
+        chunk[j]=${v.xf}(bs[j],${v.roll}[((i-1)%16)+1],((i-1)*31)%256)
+      end
+      out[#out+1]=string.char(table.unpack(chunk))
     end
-    if bi>0 then out[#out+1]=table.concat(buf) end
     ${v.st}[1]=table.concat(out)
   elseif op==${OP.DEC2} then
     ${v.st}[1]=${v.layer}(${v.st}[1],${v.k2},${v.s2},${v.m2},${v.a2})
@@ -1334,52 +1352,84 @@ local ${K}={${keyLua}}
 local ${S}=${seed}
 local ${P}={${partsLua}}
 local function ${D}(data)
+  local T={}
   local A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local M={} for i=1,#A do M[A:sub(i,i)]=i-1 end
-  data=(tostring(data or "")):gsub("[^A-Za-z0-9%+/=]","")
-  local o,v,b={},0,0
-  for i=1,#data do
-    local c=data:sub(i,i)
-    if c=="=" then break end
-    local f=M[c]
-    if f then
-      v=v*64+f; b=b+6
-      if b>=8 then b=b-8; local d=2^b; o[#o+1]=string.char(math.floor(v/d)%256); v=v%d end
+  for i=1,64 do T[string.byte(A,i)]=i-1 end
+  local d=tostring(data or "")
+  local out,nums,ni={}, {},0
+  local n=#d
+  local i=1
+  while i<=n do
+    local b1,b2,b3,b4=string.byte(d,i,i+3)
+    local v1,v2=T[b1],T[b2]
+    if v1==nil or v2==nil then
+      i=i+1
+    else
+      local v3,v4=T[b3],T[b4]
+      if v3==nil then
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        break
+      elseif v4==nil then
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
+        break
+      else
+        ni=ni+1; nums[ni]=v1*4+math.floor(v2/16)
+        ni=ni+1; nums[ni]=(v2%16)*16+math.floor(v3/4)
+        ni=ni+1; nums[ni]=(v3%4)*64+v4
+      end
+      if ni>=1998 then out[#out+1]=string.char(table.unpack(nums)); nums={}; ni=0 end
+      i=i+4
     end
   end
-  return table.concat(o)
+  if ni>0 then out[#out+1]=string.char(table.unpack(nums)) end
+  return table.concat(out)
 end
-local function ${U}(a,b)
-  a=a%4294967296; b=b%4294967296
-  local a1=a%65536; local a2=math.floor(a/65536)
-  local b1=b%65536; local b2=math.floor(b/65536)
-  local low=a1*b1
-  local mid=a1*b2+a2*b1
-  return (low+(mid%65536)*65536)%4294967296
+local ${U}=nil
+if bit32 and bit32.bxor then
+  ${U}=bit32.bxor
+else
+  local NT={}
+  for a=0,15 do
+    NT[a]={}
+    for c=0,15 do
+      local x,y,r,p=a,c,0,1
+      for _=1,4 do
+        if x%2~=y%2 then r=r+p end
+        x=(x-x%2)/2
+        y=(y-y%2)/2
+        p=p*2
+      end
+      NT[a][c]=r
+    end
+  end
+  local function nx(a,c)
+    a=a%256;c=c%256
+    return NT[math.floor(a/16)][math.floor(c/16)]*16+NT[a%16][c%16]
+  end
+  ${U}=function(a,c,d) return nx(nx(a,c),d) end
 end
 local function ${L}()
   local raw=${D}(table.concat(${P}))
   local st=${S}
-  local chunks,buf,bi={},{},0
-  for i=1,#raw do
-    st=(${U}(1103515245,st)+12345)%4294967296
-    local k=${K}[((i-1)%16)+1]
-    bi=bi+1
-    buf[bi]=string.char(bit32 and bit32.bxor(string.byte(raw,i),k,st%256) or (function(a,c,d)
-      a,c,d=a%256,c%256,d%256
-      local r,p=0,1
-      for _=1,8 do
-        local x,y,z=a%2,c%2,d%2
-        local t=x+y+z
-        if t%2==1 then r=r+p end
-        a,c,d,p=(a-x)/2,(c-y)/2,(d-z)/2,p*2
-      end
-      return r
-    end)(string.byte(raw,i),k,st%256))
-    if bi>=4096 then chunks[#chunks+1]=table.concat(buf); buf={}; bi=0 end
+  local xf=${U}
+  local out={}
+  local n=#raw
+  for base=1,n,2000 do
+    local e=base+1999
+    if e>n then e=n end
+    local bs={string.byte(raw,base,e)}
+    local chunk={}
+    for j=1,#bs do
+      local i=base+j-1
+      local a1=st%65536
+      local a2=math.floor(st/65536)
+      st=(((1103515245%65536)*a1+(((1103515245%65536)*a2+math.floor(1103515245/65536)*a1)%65536)*65536)+12345)%4294967296
+      chunk[j]=xf(bs[j],${K}[((i-1)%16)+1],st%256)
+    end
+    out[#out+1]=string.char(table.unpack(chunk))
   end
-  if bi>0 then chunks[#chunks+1]=table.concat(buf) end
-  return table.concat(chunks)
+  return table.concat(out)
 end
 local load=loadstring or load
 if type(load)~="function" then error("[Kyperum] Light loadstring/load unavailable",0) end
@@ -1508,9 +1558,8 @@ function obfuscateByMode(source, mode, seedBuf) {
   if (m === "light") return obfuscateLuaLight(source, seedBuf);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source, seedBuf);
   if (m === "strong") {
-    // Kyperum core + forced decoy-heavy pass: run kyperum twice-wrap is too heavy;
-    // use kyperum output as-is (already has decoy). Alias for clarity in UI.
-    return obfuscateLua(source, seedBuf);
+    // Same VM engine with heavier decoy/pool padding (Mercury Máximo path).
+    return obfuscateLua(source, seedBuf, { heavy: true });
   }
   // default: Kyperum Obf
   return obfuscateLua(source, seedBuf);
