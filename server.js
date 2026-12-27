@@ -3524,7 +3524,17 @@ app.post("/api/chat-ai", requireAuth, async (req, res) => {
       signal: AbortSignal.timeout(45000),
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) return res.status(502).json({ error: "El proveedor de IA rechazó la solicitud. Revisa la clave, el modelo y el endpoint configurados." });
+    if (!response.ok) {
+      const detail = String(payload?.error?.message || payload?.error?.code || payload?.message || "").slice(0, 300);
+      const code = String(payload?.error?.code || payload?.error?.type || "");
+      let hint = "Revisa OPENAI_API_KEY, el modelo y el endpoint en Railway.";
+      if (response.status === 401) hint = "La clave OPENAI_API_KEY parece inválida o está incompleta. Crea una clave nueva en OpenAI, cópiala completa con el botón Copy y pégala en Railway.";
+      else if (response.status === 403) hint = "OpenAI rechazó la clave/modelo (403). Revisa que la clave tenga permisos y que el modelo exista en tu cuenta.";
+      else if (response.status === 404) hint = "El modelo configurado no existe o el endpoint es incorrecto. Usa KYPERUM_CHAT_AI_MODEL=gpt-4o-mini y OPENAI_API_BASE=https://api.openai.com/v1.";
+      else if (response.status === 429 || /billing|quota|insufficient/i.test(detail + " " + code)) hint = "Falta saldo/crédito en OpenAI o se alcanzó el límite. Agrega billing en platform.openai.com y revisa tus límites de uso.";
+      console.error("Chat AI provider error:", response.status, code, detail);
+      return res.status(502).json({ error: `La IA rechazó la solicitud (HTTP ${response.status}${code ? " · " + code : ""}). ${detail ? detail + " " : ""}${hint}` });
+    }
     const answer = payload?.choices?.[0]?.message?.content;
     if (typeof answer !== "string" || !answer.trim()) return res.status(502).json({ error: "La IA devolvió una respuesta vacía." });
     return res.json({ answer: answer.slice(0, 12000), model });
