@@ -1214,10 +1214,45 @@ const OBF_MODES = {
   },
 };
 
-const SELECTABLE_OBF_MODES = new Set(["kyperum", "luau51", "light"]);
+const SELECTABLE_OBF_MODES = new Set(["mercury", "kyperum", "luau51", "light", "strong"]);
+const OBF_MODE_LABELS = {
+  mercury: "Mercury (Recomendado)",
+  kyperum: "Kyperum Obf",
+  luau51: "Luau / Lua 5.1",
+  light: "Light (max compatibility)",
+  strong: "Strong (Kyperum + heavier look)",
+};
+const OBF_PROTECTION_LABELS = {
+  mercury: "Protección (Mercury) · Estándar",
+  kyperum: "Protección (Kyperum) · Estándar",
+  luau51: "Protección (Luau 5.1) · Estándar",
+  light: "Protección (Light) · Compatible",
+  strong: "Protección (Strong) · Reforzada",
+};
 function normalizeObfMode(mode) {
-  const candidate = String(mode || "kyperum").toLowerCase().trim();
-  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "kyperum";
+  const candidate = String(mode || "mercury").toLowerCase().trim();
+  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
+}
+function getScriptObfMode(script) {
+  return normalizeObfMode(script && script.obfMode);
+}
+function obfuscateForScript(source, script) {
+  const mode = getScriptObfMode(script);
+  try {
+    // Deterministic seed per script+mode+source: the initial loader response and
+    // every ?pack= part request (possibly on another Railway instance) must slice
+    // the exact same obfuscated bytes, otherwise large scripts would corrupt.
+    const seedBuf = crypto.createHash("sha256")
+      .update(`kyperum-obf:${script && script.id}:${mode}:`)
+      .update(String(source || ""), "utf8")
+      .digest();
+    const out = obfuscateByMode(source, mode, seedBuf);
+    if (out && String(out).trim()) return out;
+    console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}; falling back to original source`);
+  } catch (e) {
+    console.error(`[obf] mode ${mode} failed for script ${script && script.id}; falling back to original source:`, e && e.message);
+  }
+  return source;
 }
 
 function createObfRandomBytes(seedBuf) {
@@ -1482,7 +1517,8 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
  */
 function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieToken = "") {
   const payload = String(plain || "");
-  // Delivery OBF is disabled to keep loader responses compact and compatible.
+  // The payload already arrives obfuscated with the script's chosen mode
+  // (see obfuscateForScript); here it is only encrypted for transport.
   const key = crypto.randomBytes(32);
   const seed = crypto.randomBytes(4).readUInt32BE(0) >>> 0;
   const plainBuf = Buffer.from(payload, "utf8");
@@ -3404,7 +3440,8 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
     name: script.name,
     enabled: script.enabled,
     accessMode: getScriptAccessMode(script),
-    obfuscated: false,
+    obfMode: getScriptObfMode(script),
+    obfuscated: true,
     hasWebhook: !!readBotConfig().webhooks?.[script.id],
     source,
   });
@@ -3479,6 +3516,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
   const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
   if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
+  const obfMode = normalizeObfMode(req.body.obfMode || req.body.obfuscator || "mercury");
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
@@ -3506,8 +3544,9 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   const script = {
     id, name: name.trim().slice(0, 100), filename, enabled: true,
     accessMode,
+    obfMode,
     protected: true,
-    obfuscated: false,
+    obfuscated: true,
     ownerId: userId, ownerUsername: req.session.user.username,
     guildId: guildId || null, createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -3527,7 +3566,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   const base = getBaseUrl(req);
   res.json({
     success: true,
-    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: script.accessMode, createdAt: script.createdAt },
+    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: script.accessMode, obfMode: script.obfMode, createdAt: script.createdAt },
     loader: `${base}/api/loader/${id}.lua`,
   });
 });
@@ -3545,6 +3584,12 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     script.accessMode = accessMode;
   } else if (!script.accessMode) {
     script.accessMode = getScriptAccessMode(script);
+  }
+
+  if (req.body.obfMode !== undefined || req.body.obfuscator !== undefined) {
+    script.obfMode = normalizeObfMode(req.body.obfMode || req.body.obfuscator);
+  } else if (!script.obfMode) {
+    script.obfMode = getScriptObfMode(script);
   }
 
   const webhookAction = String(req.body.webhookAction || "keep");
@@ -3583,8 +3628,8 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     await writeBotConfig(config);
   }
 
-  script.obfuscated = false;
-  delete script.obfMode;
+  script.obfMode = getScriptObfMode(script);
+  script.obfuscated = true;
   script.updatedAt = new Date().toISOString();
   writeDB(db);
 
@@ -3592,7 +3637,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
 
   res.json({
     success: true,
-    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: getScriptAccessMode(script), updatedAt: script.updatedAt },
+    script: { id: script.id, name: script.name, enabled: script.enabled, accessMode: getScriptAccessMode(script), obfMode: getScriptObfMode(script), updatedAt: script.updatedAt },
   });
 });
 
@@ -4334,13 +4379,14 @@ ${sourceCode}`;
   if (isLoaderRequest) {
     if (!script.enabled) return sendLua(kickPlayer("Script Disabled"));
 
-    const plainSource = readScriptSource(script);
-    if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
+    const rawSource = readScriptSource(script);
+    if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
+    const plainSource = obfuscateForScript(rawSource, script);
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
     // ----- Pack part download (multi-instance safe) -----
-    // Delivery OBF is disabled; multipart requests must slice the same original
-    // source used by the compact loader bootstrap.
+    // Multipart requests slice the same deterministic obfuscated payload used by
+    // the initial loader response (see obfuscateForScript seed).
     const isPack = req.query.pack === "1" || req.query.pack === "true";
     const partNum = req.query.part != null ? parseInt(req.query.part, 10) : NaN;
     if (isPack && Number.isFinite(partNum)) {
@@ -5434,6 +5480,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
       <div class="sc-up">Access: ${accessMode === "free" ? "Free · public, no key" : "Private · key required"}</div>
+      <div class="sc-up">Obfuscator: ${escapeHtml(OBF_MODE_LABELS[getScriptObfMode(s)] || getScriptObfMode(s))}</div>
       <div class="sc-up">Updated ${escapeHtml(upd)}</div>
     </div>
   </div>
@@ -5515,10 +5562,24 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
+    <label class="l" for="scriptObfuscator">Ofuscador</label>
+    <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="mercury" selected>Mercury (Recomendado)</option>
+      <option value="kyperum">Kyperum Obf</option>
+      <option value="luau51">Luau / Lua 5.1</option>
+      <option value="light">Light (max compatibility)</option>
+      <option value="strong">Strong (Kyperum + heavier look)</option>
+      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
+      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
+    </select>
+    <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
+      <b id="scriptProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
+      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
+    </div>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <p style="color:var(--mute);font-size:12px;margin:12px 0">Delivery OBF is disabled to keep loaders compact; source remains protected at rest and encrypted during transport.</p>
+    <p style="color:var(--mute);font-size:12px;margin:12px 0">The obfuscator you choose here is applied when the loader delivers your script. The source stays protected at rest and encrypted during transport.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -5563,6 +5624,20 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
+    <label class="l" for="editObfuscator">Ofuscador</label>
+    <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="mercury">Mercury (Recomendado)</option>
+      <option value="kyperum">Kyperum Obf</option>
+      <option value="luau51">Luau / Lua 5.1</option>
+      <option value="light">Light (max compatibility)</option>
+      <option value="strong">Strong (Kyperum + heavier look)</option>
+      <option value="coming1" disabled>Próximo obfuscador 1 — pronto</option>
+      <option value="coming2" disabled>Próximo obfuscador 2 — pronto</option>
+    </select>
+    <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
+      <b id="editProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
+      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
+    </div>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
       <input type="checkbox" id="editWebhookChange" style="width:18px;height:18px;accent-color:var(--gold)">
@@ -5636,15 +5711,35 @@ function toggleMenu(id){
 document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
+var PROT_DESC={
+  mercury:['Protección (Mercury) · Estándar','Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.'],
+  kyperum:['Protección (Kyperum) · Estándar','VM personalizada de Kyperum con cifrado multicapa y renombrado total.'],
+  luau51:['Protección (Luau 5.1) · Estándar','Compatible con Lua 5.1 y Luau, sin APIs especiales. Ideal si tu executor es limitado.'],
+  light:['Protección (Light) · Compatible','XOR + base64 mínimo para máxima compatibilidad en cualquier executor.'],
+  strong:['Protección (Strong) · Reforzada','Kyperum Obf con relleno extra de señuelos: archivo más grande, más difícil de revisar a simple vista.']
+};
+function syncProtection(selectId,titleId,descId,boxId){
+  var sel=$(selectId); if(!sel)return;
+  var p=PROT_DESC[sel.value]||PROT_DESC.mercury;
+  var t=$(titleId),d=$(descId);
+  if(t)t.textContent=p[0];
+  if(d)d.textContent=p[1];
+}
+function initObfSelectors(){
+  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}
+  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');});}
+}
+initObfSelectors();
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
+  var obfMode=($('scriptObfuscator')&&$('scriptObfuscator').value)||'mercury';
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -5674,6 +5769,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
+    var eo=$('editObfuscator'); if(eo){eo.value=d.obfMode||'mercury'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -5689,7 +5785,8 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var obfMode=($('editObfuscator')&&$('editObfuscator').value)||'mercury';
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
