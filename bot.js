@@ -1747,8 +1747,17 @@ async function handleInteraction(interaction) {
             params: { token, userId: interaction.user.id }, headers: internalHeaders, timeout: 8000
           });
           if (!access.data?.valid) return interaction.editReply({ content: "❌ Tu acceso Cookie Game expiró o no es válido." }).catch(() => {});
-          const loaderUrl = `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?cookie=${encodeURIComponent(token)}`;
-          return interaction.editReply({ content: `📜 **Get Script**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
+          const now = Date.now();
+          const cookieKey = readKeys().find(k =>
+            String(k.userId) === String(interaction.user.id) &&
+            String(k.scriptId) === String(access.data.scriptId) &&
+            k.source === "cookiegame" && (!k.expiry || new Date(k.expiry).getTime() >= now)
+          );
+          const loaderUrl = cookieKey
+            ? `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?key=${encodeURIComponent(cookieKey.key)}`
+            : `${CONFIG.apiBase}/api/loader/${access.data.scriptId}.lua?cookie=${encodeURIComponent(token)}`;
+          const keyLine = cookieKey ? `🔑 **Key:** \`${cookieKey.key}\`\n\n` : "";
+          return interaction.editReply({ content: `${keyLine}📜 **Get Script**\n\n\`\`\`lua\nloadstring(game:HttpGet("${loaderUrl}"))()\n\`\`\`` }).catch(() => {});
         } catch (err) {
           console.error(`❌ cookie_get_script failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ No se pudo obtener el script con tu acceso Cookie Game." }).catch(() => {});
