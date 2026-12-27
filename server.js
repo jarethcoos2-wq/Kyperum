@@ -3436,8 +3436,8 @@ app.post("/api/auth/luau/check", requireAuth, async (req, res) => {
 });
 
 
-// Proveedor de IA: gratis por defecto (Groq o Gemini), compatible OpenAI.
-// Prioridad: GROQ_API_KEY -> GEMINI_API_KEY (AIza...) -> OPENAI_API_KEY.
+// Proveedor de IA: gratis por defecto (Gemini primero, ideal para capturas), compatible OpenAI.
+// Prioridad: GEMINI_API_KEY (AIza...) -> GROQ_API_KEY -> OPENAI_API_KEY.
 // Variables opcionales: OPENAI_API_BASE, KYPERUM_CHAT_AI_MODEL, KYPERUM_AUTH_AI_MODEL, OPENAI_MODEL.
 function resolveAiProvider(kind) {
   const explicitBase = String(process.env.OPENAI_API_BASE || process.env.OPENAI_BASE_URL || "").trim();
@@ -3445,8 +3445,8 @@ function resolveAiProvider(kind) {
   const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
   const openaiKey = String(process.env.OPENAI_API_KEY || "").trim();
   let apiKey = "", base = "", provider = "";
-  if (groqKey) { apiKey = groqKey; base = "https://api.groq.com/openai/v1"; provider = "Groq (gratis)"; }
-  else if (geminiKey) { apiKey = geminiKey; base = "https://generativelanguage.googleapis.com/v1beta/openai"; provider = "Gemini (gratis)"; }
+  if (geminiKey) { apiKey = geminiKey; base = "https://generativelanguage.googleapis.com/v1beta/openai"; provider = "Gemini (gratis)"; }
+  else if (groqKey) { apiKey = groqKey; base = "https://api.groq.com/openai/v1"; provider = "Groq (gratis)"; }
   else if (openaiKey) { apiKey = openaiKey; base = "https://api.openai.com/v1"; provider = "OpenAI"; }
   if (explicitBase) base = explicitBase;
   const cleanBase = String(base || "https://api.openai.com/v1").replace(/\/+$/, "");
@@ -3455,8 +3455,8 @@ function resolveAiProvider(kind) {
   if (kind === "chat") model = process.env.KYPERUM_CHAT_AI_MODEL || process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "";
   else model = process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "";
   if (!model) {
-    if (groqKey) model = "llama-3.3-70b-versatile";
-    else if (geminiKey) model = "gemini-2.0-flash";
+    if (geminiKey) model = "gemini-2.0-flash";
+    else if (groqKey) model = "llama-3.3-70b-versatile";
     else model = "gpt-4o-mini";
   }
   return { apiKey, endpoint, model, provider };
