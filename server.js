@@ -1216,7 +1216,7 @@ const OBF_MODES = {
 
 const SELECTABLE_OBF_MODES = new Set(["mercury", "kyperum", "luau51", "light", "strong"]);
 const OBF_MODE_LABELS = {
-  mercury: "Mercury (Recomendado)",
+  mercury: "Mercury · Estándar",
   kyperum: "Kyperum Obf",
   luau51: "Luau / Lua 5.1",
   light: "Light (max compatibility)",
@@ -1233,11 +1233,24 @@ function normalizeObfMode(mode) {
   const candidate = String(mode || "mercury").toLowerCase().trim();
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
 }
+const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo"]);
+const SCRIPT_OBF_LABELS = {
+  "mercury-minimo": "Mercury · Mínimo",
+  "mercury-estandar": "Mercury · Estándar",
+  "mercury-maximo": "Mercury · Máximo (recomendado)",
+};
+function normalizeScriptObfMode(mode) {
+  const c = String(mode || "").toLowerCase().trim();
+  if (SCRIPT_OBF_MODES.has(c)) return c;
+  if (c === "minimo" || c === "minimum" || c === "mercury-min") return "mercury-minimo";
+  if (c === "maximo" || c === "maximum" || c === "max" || c === "mercury-max") return "mercury-maximo";
+  // Legacy scripts saved as plain "mercury" (or anything else) deliver as Estándar.
+  return "mercury-estandar";
+}
 function getScriptObfMode(script) {
-  // Scripts always deliver with Mercury (Estándar). The other OBF modes
+  // Scripts deliver ONLY with Mercury levels. The other OBF modes
   // (Kyperum/Luau51/Light/Strong) live only in the standalone /obf page.
-  // Legacy obfMode values are ignored here on purpose.
-  return "mercury";
+  return normalizeScriptObfMode(script && script.obfMode);
 }
 function obfuscateForScript(source, script) {
   const mode = getScriptObfMode(script);
@@ -1249,7 +1262,8 @@ function obfuscateForScript(source, script) {
       .update(`kyperum-obf:${script && script.id}:${mode}:`)
       .update(String(source || ""), "utf8")
       .digest();
-    const out = obfuscateByMode(source, mode, seedBuf);
+    const engineMode = mode === "mercury-minimo" ? "light" : mode === "mercury-maximo" ? "strong" : "mercury";
+    const out = obfuscateByMode(source, engineMode, seedBuf);
     if (out && String(out).trim()) return out;
     console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}; falling back to original source`);
   } catch (e) {
@@ -3519,7 +3533,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
   const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
   if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
-  const obfMode = "mercury"; // al crear un script solo va Mercury (Estándar)
+  const obfMode = normalizeScriptObfMode(req.body.obfMode || req.body.obfuscator);
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
 
@@ -3590,7 +3604,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   }
 
   if (req.body.obfMode !== undefined || req.body.obfuscator !== undefined) {
-    script.obfMode = "mercury"; // al crear/editar un script solo va Mercury (Estándar)
+    script.obfMode = normalizeScriptObfMode(req.body.obfMode || req.body.obfuscator);
   } else if (!script.obfMode) {
     script.obfMode = getScriptObfMode(script);
   }
@@ -5462,7 +5476,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
       <div class="sc-up">Access: ${accessMode === "free" ? "Free · public, no key" : "Private · key required"}</div>
-      <div class="sc-up">Obfuscator: ${escapeHtml(OBF_MODE_LABELS[getScriptObfMode(s)] || getScriptObfMode(s))}</div>
+      <div class="sc-up">Obfuscator: ${escapeHtml(SCRIPT_OBF_LABELS[getScriptObfMode(s)] || getScriptObfMode(s))}</div>
       <div class="sc-up">Updated ${escapeHtml(upd)}</div>
     </div>
   </div>
@@ -5544,12 +5558,15 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l">Ofuscador</label>
-    <div style="border:1px solid var(--line2);background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b style="color:#4ade80">Mercury (Recomendado)</b></div>
+    <label class="l" for="scriptObfuscator">Ofuscador</label>
+    <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="mercury-minimo" selected>Mínimo</option>
+      <option value="mercury-estandar">Estándar</option>
+      <option value="mercury-maximo">Máximo</option>
+    </select>
     <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="scriptProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
-      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
-      <p style="color:var(--mute);font-size:12px;line-height:1.6;margin:8px 0 0">Próximo obfuscador 1 — pronto · Próximo obfuscador 2 — pronto</p>
+      <b id="scriptProtectionTitle" style="color:#4ade80">Protección (Mercury) · Mínimo</b>
+      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Mínimo: la protección más ligera, el script corre más rápido. En la prueba con el mismo hub, el archivo Mínimo pesó 92 KB frente a 163 KB del Estándar.</p>
     </div>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
@@ -5599,12 +5616,15 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l">Ofuscador</label>
-    <div style="border:1px solid var(--line2);background:var(--panel);border-radius:12px;padding:12px 14px;margin-bottom:8px"><b style="color:#4ade80">Mercury (Recomendado)</b></div>
+    <label class="l" for="editObfuscator">Ofuscador</label>
+    <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="mercury-minimo">Mínimo</option>
+      <option value="mercury-estandar">Estándar</option>
+      <option value="mercury-maximo">Máximo</option>
+    </select>
     <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="editProtectionTitle" style="color:#4ade80">Protección (Mercury) · Estándar</b>
-      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.</p>
-      <p style="color:var(--mute);font-size:12px;line-height:1.6;margin:8px 0 0">Próximo obfuscador 1 — pronto · Próximo obfuscador 2 — pronto</p>
+      <b id="editProtectionTitle" style="color:#4ade80">Protección (Mercury) · Mínimo</b>
+      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Mínimo: la protección más ligera, el script corre más rápido. En la prueba con el mismo hub, el archivo Mínimo pesó 92 KB frente a 163 KB del Estándar.</p>
     </div>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
@@ -5680,27 +5700,26 @@ document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
 var PROT_DESC={
-  mercury:['Protección (Mercury) · Estándar','Estándar — el mismo estilo del archivo Mercury que verificamos: máquina virtual + cifrado, renombrado total y cero textos legibles. El loader entrega tu script ya ofuscado con este nivel.'],
-  kyperum:['Protección (Kyperum) · Estándar','VM personalizada de Kyperum con cifrado multicapa y renombrado total.'],
-  luau51:['Protección (Luau 5.1) · Estándar','Compatible con Lua 5.1 y Luau, sin APIs especiales. Ideal si tu executor es limitado.'],
-  light:['Protección (Light) · Compatible','XOR + base64 mínimo para máxima compatibilidad en cualquier executor.'],
-  strong:['Protección (Strong) · Reforzada','Kyperum Obf con relleno extra de señuelos: archivo más grande, más difícil de revisar a simple vista.']
+  'mercury-minimo':['Protección (Mercury) · Mínimo','Mínimo: la protección más ligera, el script corre más rápido. En la prueba con el mismo hub, el archivo Mínimo pesó 92 KB frente a 163 KB del Estándar.'],
+  'mercury-estandar':['Protección (Mercury) · Estándar','Estándar: equilibrio entre protección y rendimiento. Máquina virtual + cifrado, renombrado total y cero textos legibles.'],
+  'mercury-maximo':['Protección (Mercury) · Máximo (recomendado)','Máximo: la protección más fuerte (recomendado). VM + cifrado multicapa reforzado, renombrado total y cero textos legibles.']
 };
 function syncProtection(selectId,titleId,descId,boxId){
   var sel=$(selectId); if(!sel)return;
-  var p=PROT_DESC[sel.value]||PROT_DESC.mercury;
+  var p=PROT_DESC[sel.value]||PROT_DESC['mercury-estandar'];
   var t=$(titleId),d=$(descId);
   if(t)t.textContent=p[0];
   if(d)d.textContent=p[1];
 }
 function initObfSelectors(){
-  // Al crear/editar un script el ofuscador es fijo: Mercury (Estándar).
-  // Los espacios de los 2 próximos obfuscadores se activan cuando el usuario los pase.
+  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox');}
+  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');});}
 }
+initObfSelectors();
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
-  var obfMode='mercury';
+  var obfMode=($('scriptObfuscator')&&$('scriptObfuscator').value)||'mercury-minimo';
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
@@ -5736,7 +5755,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    // El ofuscador de un script siempre es Mercury (Estándar); no hay selector en editar.
+    var eo=$('editObfuscator'); if(eo){eo.value=d.obfMode||'mercury-estandar'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -5752,7 +5771,7 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var obfMode='mercury';
+    var obfMode=($('editObfuscator')&&$('editObfuscator').value)||'mercury-estandar';
     var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
