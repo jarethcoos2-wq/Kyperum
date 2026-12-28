@@ -859,6 +859,7 @@ async function obfuscateWithMercuryApi(source, mode, scriptId) {
     if (!response.ok) throw new Error(`Mercury API HTTP ${response.status}`);
     const output = typeof data.output === "string" ? data.output : "";
     if (!output.trim()) throw new Error("Mercury API returned empty output");
+    if (output === input) throw new Error("Mercury API returned the original source unchanged");
     return output;
   } catch (error) {
     console.error(`[obf] Mercury API failed for ${scriptId || "standalone"}:`, error.message);
@@ -1358,11 +1359,11 @@ function obfuscateForScript(source, script) {
       ? obfuscateLuaLight(source, seedBuf, { paddingRate: profile.paddingRate })
       : obfuscateLua(source, seedBuf, { heavy: profile.level === "maximo", paddingRate: profile.paddingRate });
     if (out && String(out).trim()) return out;
-    console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}; falling back to original source`);
+    console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}`);
   } catch (e) {
-    console.error(`[obf] mode ${mode} failed for script ${script && script.id}; falling back to original source:`, e && e.message);
+    console.error(`[obf] mode ${mode} failed for script ${script && script.id}:`, e && e.message);
   }
-  return source;
+  throw new Error(`Protection failed for script ${script && script.id || "unknown"}`);
 }
 
 const EXFUSCATOR_BIN_CANDIDATES = [
@@ -1412,6 +1413,7 @@ async function obfuscateForScriptNative(source, script) {
       { timeout: 30_000, maxBuffer: 1024 * 1024 });
     const protectedSource = fs.readFileSync(outputPath, "utf8");
     if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
+    if (protectedSource === input) throw new Error("ExFuscator returned the original source unchanged");
     return protectedSource;
   } catch (error) {
     console.error(`[obf] ExFuscator failed for ${script?.id || "standalone"} (${preset}):`, error.message);
@@ -4583,9 +4585,19 @@ ${sourceCode}`;
 
     const rawSource = readScriptSource(script);
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
-    const plainSource = getScriptObfMode(script) === "exfuscador"
-      ? await obfuscateForScriptNative(rawSource, script)
-      : await obfuscateMercuryForScript(rawSource, script);
+    let plainSource;
+    try {
+      plainSource = getScriptObfMode(script) === "exfuscador"
+        ? await obfuscateForScriptNative(rawSource, script)
+        : await obfuscateMercuryForScript(rawSource, script);
+    } catch (error) {
+      console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
+      return sendLua(kickPlayer("Protect Error"), 503);
+    }
+    if (!plainSource || plainSource === rawSource) {
+      console.error(`[loader] Protection produced unsafe output for ${scriptId}`);
+      return sendLua(kickPlayer("Protect Error"), 503);
+    }
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
     // ----- Pack part download (multi-instance safe) -----
