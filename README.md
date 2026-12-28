@@ -31,6 +31,8 @@ npm run build:exfuscator
 
 También puedes indicar una ruta absoluta con `EXFUSCATOR_BIN`. Si el binario no está disponible, el servidor conserva únicamente el VM JavaScript protegido como compatibilidad; nunca devuelve la fuente plana por un fallo de protección. El bootstrap de transporte no se pasa por ExFuscator porque debe permanecer ejecutable para autenticar, hacer HTTP y descargar el payload; el código Lua del usuario sí se protege con el motor completo antes de envolverlo en ese transporte.
 
+La herramienta autenticada `/obf` acepta archivos `.lua`, `.luau`, `.txt` y proyectos `.zip` de hasta 50 MB. Para un ZIP, aplica el modo OBF seleccionado a cada fuente `.lua`/`.luau` (incluidos bootstrap y loaders), conserva el resto de archivos y sus rutas, y descarga un ZIP nuevo. Cada proyecto cuenta como una operación de la cuota OBF; el procesamiento valida las rutas y limita el tamaño y cantidad de entradas.
+
 ## Kyperum Auth — editor de Lua/Luau
 
 El editor del dashboard incluye resaltado de sintaxis, números de línea, sangría, cierre y salto sobre delimitadores, sugerencias locales, búsqueda con resaltado de coincidencias, reemplazo individual/global, importación `.lua`/`.txt`, fullscreen y diagnósticos seleccionables. Sin configurar el compilador oficial, solo se muestra una comprobación estructural local; no se presenta como compilación completa.

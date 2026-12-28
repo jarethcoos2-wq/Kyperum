@@ -12,6 +12,7 @@ const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
 const { countries: COUNTRY_METADATA, languages: LANGUAGE_METADATA } = require("countries-list");
+const { MAX_ARCHIVE_BYTES, obfuscateLuaProjectArchive, readLuaProjectArchive } = require("./obf-archive");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -5270,7 +5271,7 @@ app.get("/obf", requireAuth, (req, res) => {
 <main class="wrap obf-page" style="padding:40px 0 60px">
   <div class="h-row"><h2>OBF Script</h2><div class="ln"></div></div>
   <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
-    Paste or upload a Lua script, obfuscate it, and download the result.
+    Paste or upload a Lua/Luau script or ZIP project, obfuscate every Lua/Luau file, and download the result.
     This is a standalone tool — separate from Discord protect / panels.
   </p>
 
@@ -5292,7 +5293,7 @@ app.get("/obf", requireAuth, (req, res) => {
     <p>Choose a compatible mode, add your source, and download the processed file. This standalone tool does not change your Discord panels.</p>
     <div class="obf-rail-steps">
       <span><i>01</i> Select an output mode</span>
-      <span><i>02</i> Paste or upload a script</span>
+      <span><i>02</i> Paste or upload a Lua file or ZIP</span>
       <span><i>03</i> Run OBF and download</span>
     </div>
     <div class="obf-plan-stamp"><span>YOUR CURRENT USAGE</span><b>${used} used · ${leftLabel} remaining</b></div>
@@ -5309,10 +5310,11 @@ app.get("/obf", requireAuth, (req, res) => {
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
     <div class="file-row">
-      <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .txt file</label>
-      <input id="obfFile" type="file" accept=".lua,.txt,text/plain">
+      <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .luau / .txt / .zip file</label>
+      <input id="obfFile" type="file" accept=".lua,.luau,.txt,.zip,text/plain,application/zip">
       <span id="obfFileName">No file selected</span>
     </div>
+    <p id="obfArchiveNotice" style="display:none;color:var(--gold);font-size:13px;margin:8px 0 12px" role="status"></p>
     <textarea id="obfSource" placeholder="Or paste your Lua source here" style="min-height:280px"></textarea>
     <button class="btn btn-gold" id="obfBtn" onclick="runObf()" ${left <= 0 ? "disabled" : ""}>
       ${left <= 0 ? "Quota reached" : "Obfuscate & download"}
@@ -5322,15 +5324,41 @@ app.get("/obf", requireAuth, (req, res) => {
 `,
     script: `
 var MAX=${MAX_SOURCE_CHARS};
+var MAX_ZIP=${MAX_ARCHIVE_BYTES};
+var selectedObfArchive=null;
 function readObfFile(input){
   var f=input.files&&input.files[0]; if(!f)return;
+  var isZip=/\.zip$/i.test(f.name);
+  var notice=$('obfArchiveNotice');
+  if(isZip){
+    if(f.size>MAX_ZIP){selectedObfArchive=null;notice.style.display='none';$('obfFileName').textContent='No file selected';toast('ZIP files must be 50MB or smaller','err');input.value='';return;}
+    selectedObfArchive=f;
+    $('obfName').value=f.name.replace(/\.zip$/i,'');
+    $('obfSource').value='';
+    $('obfSource').placeholder='ZIP selected. Every .lua/.luau file, including bootstrap/loaders, will be obfuscated; non-Lua assets will be preserved.';
+    $('obfFileName').textContent=f.name;
+    notice.textContent='All .lua/.luau files in this ZIP (including bootstrap/loaders) will use the selected OBF mode. Other files and paths are preserved. Maximum ZIP size: 50MB.';
+    notice.style.display='block';
+    return;
+  }
+  selectedObfArchive=null;
+  notice.style.display='none';
+  $('obfSource').placeholder='Or paste your Lua source here';
   if(f.size>MAX){toast('Maximum file size is 25MB','err');input.value='';return;}
   $('obfFileName').textContent=f.name;
   var r=new FileReader();
   r.onload=function(){ $('obfSource').value=String(r.result||''); };
+  r.onerror=function(){toast('Could not read the selected file','err');input.value='';};
   r.readAsText(f);
 }
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
+document.getElementById('obfSource').addEventListener('input',function(){
+  if(!selectedObfArchive)return;
+  selectedObfArchive=null;
+  $('obfFileName').textContent='Using pasted Lua source';
+  $('obfArchiveNotice').style.display='none';
+  this.placeholder='Or paste your Lua source here';
+});
 
 var MODE_DESC={
   kyperum:'Default — custom VM + multi-layer encrypt (strongest menu option)',
@@ -5346,12 +5374,21 @@ var MODE_DESC={
 })();
 async function runObf(){
   var source=$('obfSource').value;
+  var archive=selectedObfArchive;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
   var mode=($('obfMode')&&$('obfMode').value)||'kyperum';
-  if(!source.trim()){toast('Paste or upload a Lua script first','err');return;}
+  if(!archive&&!source.trim()){toast('Paste or upload a Lua script or ZIP project first','err');return;}
   var b=$('obfBtn'); b.disabled=true; b.textContent='Obfuscating...';
   try{
-    var r=await fetch('/api/obf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source,name:name,mode:mode})});
+    var url='/api/obf';
+    var request;
+    if(archive){
+      url+='?'+new URLSearchParams({name:name,mode:mode}).toString();
+      request={method:'POST',headers:{'Content-Type':'application/zip'},body:archive};
+    }else{
+      request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source,name:name,mode:mode})};
+    }
+    var r=await fetch(url,request);
     if(!r.ok){
       var d={}; try{d=await r.json()}catch(e){}
       toast(d.error||('OBF failed ('+r.status+')'),'err');
@@ -5361,16 +5398,16 @@ async function runObf(){
     var blob=await r.blob();
     var cd=r.headers.get('Content-Disposition')||'';
     var m=cd.match(/filename="?([^";]+)"?/i);
-    var fname=m?m[1]:(name+'.lua');
+    var fname=m?m[1]:(archive?name+'.obfuscated.zip':name+'.lua');
     var a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
     a.download=fname;
     document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(a.href);
-    toast('Obfuscated file downloaded','ok');
+    setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+    toast(archive?'Obfuscated ZIP project downloaded':'Obfuscated file downloaded','ok');
     setTimeout(function(){ location.reload(); }, 600);
   }catch(e){
-    toast('Server error','err');
+    toast(e&&e.message?e.message:'Server error','err');
     b.disabled=false; b.textContent='Obfuscate & download';
   }
 }
@@ -5378,15 +5415,29 @@ async function runObf(){
   }));
 });
 
-app.post("/api/obf", requireAuth, (req, res) => {
+app.post("/api/obf", requireAuth, express.raw({
+  type: ["application/zip", "application/octet-stream"],
+  limit: MAX_ARCHIVE_BYTES,
+}), (req, res) => {
   const userId = String(req.session.user.id);
-  const { source, name, mode } = req.body || {};
-  if (!source || typeof source !== "string" || !source.trim()) {
-    return res.status(400).json({ error: "Lua source is required" });
+  const isArchive = Buffer.isBuffer(req.body);
+  let source;
+  let name;
+  let mode;
+  if (isArchive) {
+    if (!req.body.length) return res.status(400).json({ error: "The uploaded ZIP is empty." });
+    name = req.query.name;
+    mode = req.query.mode;
+  } else {
+    ({ source, name, mode } = req.body || {});
+    if (!source || typeof source !== "string" || !source.trim()) {
+      return res.status(400).json({ error: "Lua source is required" });
+    }
+    if (source.length > MAX_SOURCE_CHARS) {
+      return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
+    }
   }
-  if (source.length > MAX_SOURCE_CHARS) {
-    return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
-  }
+
   const limit = obfLimitFor(userId);
   const used = getObfUsed(userId);
   if (used >= limit) {
@@ -5398,27 +5449,61 @@ app.post("/api/obf", requireAuth, (req, res) => {
     });
   }
 
+  let archive;
+  if (isArchive) {
+    try {
+      archive = readLuaProjectArchive(req.body);
+    } catch (e) {
+      const status = /50 MB|25 MB|150 MB|at most 2500/.test(String(e.message)) ? 413 : 400;
+      return res.status(status).json({ error: e.message || "Invalid ZIP archive" });
+    }
+  }
+
   let out;
+  let luaFileCount = 1;
   try {
-    out = obfuscateByMode(source, mode || "kyperum");
+    if (isArchive) {
+      luaFileCount = archive.luaPaths.length;
+      out = obfuscateLuaProjectArchive(archive, (luaSource, filename) => {
+        if (luaSource.length > MAX_SOURCE_CHARS) {
+          throw new Error(`Lua file exceeds the 25MB limit: ${filename}`);
+        }
+        const transformed = obfuscateByMode(luaSource, mode || "kyperum");
+        if (!transformed || !String(transformed).trim()) {
+          throw new Error(`Obfuscation produced empty output: ${filename}`);
+        }
+        return String(transformed);
+      });
+    } else {
+      out = obfuscateByMode(source, mode || "kyperum");
+    }
   } catch (e) {
     console.error("standalone obf failed:", e);
+    if (isArchive && /^Lua source is not valid UTF-8:/.test(String(e.message))) {
+      return res.status(400).json({ error: e.message });
+    }
+    if (isArchive && /25MB limit/.test(String(e.message))) {
+      return res.status(413).json({ error: e.message });
+    }
     return res.status(500).json({ error: "Obfuscation failed" });
   }
-  if (!out || !String(out).trim()) {
+  if (!out || (isArchive ? !out.length : !String(out).trim())) {
     return res.status(500).json({ error: "Obfuscation produced empty output" });
   }
 
   const newCount = incObfUsed(userId);
   const safe = String(name || "script_obf").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "script_obf";
-  const filename = safe.endsWith(".lua") ? safe : safe + ".lua";
+  const filename = isArchive
+    ? `${safe.replace(/\.zip$/i, "").replace(/\.obfuscated$/i, "")}.obfuscated.zip`
+    : (safe.endsWith(".lua") ? safe : safe + ".lua");
 
-  console.log(`🔒 OBF standalone: user ${userId} -> ${filename} (${newCount}/${limit})`);
+  console.log(`🔒 OBF standalone: user ${userId} -> ${filename} (${newCount}/${limit}; ${luaFileCount} Lua file(s))`);
 
-  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.setHeader("Content-Type", isArchive ? "application/zip" : "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("X-Obf-Used", String(newCount));
   res.setHeader("X-Obf-Limit", String(limit));
+  if (isArchive) res.setHeader("X-Obf-Lua-Files", String(luaFileCount));
   return res.send(out);
 });
 

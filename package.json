@@ -9,7 +9,7 @@
     "start:bot": "node bot.js",
     "start:all": "node server.js & node bot.js",
     "build:exfuscator": "node scripts/build-exfuscator.js",
-    "test": "node --test"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=18"
@@ -20,6 +20,7 @@
     "discord.js": "^14.16.3",
     "express": "^4.21.1",
     "express-session": "^1.18.1",
+    "fflate": "^0.8.4",
     "pg": "^8.16.3"
   }
 }
