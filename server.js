@@ -695,7 +695,7 @@ async function initPostgres() {
       const current = String(script.obfMode || "").toLowerCase().trim();
       let level = "maximo";
       if (current.endsWith("-minimo") || current === "prometheus-light" || current === "light" || current === "minimum") level = "minimo";
-      else if (current.endsWith("-estandar") || current === "prometheus-medium" || current === "medium" || current === "standard" || current === "mercury") level = "estandar";
+      else if (current.endsWith("-estandar") || current === "prometheus-medium" || current === "medium" || current === "standard") level = "estandar";
       else if (current.endsWith("-maximo") || current === "prometheus-maximum" || current === "maximum" || current === "max") level = "maximo";
       const migratedMode = `prometheus-${level}`;
       if (script.obfMode !== migratedMode) {
@@ -856,59 +856,6 @@ function isScriptFree(script, botConfig = readBotConfig()) {
 // - Roll key split across 2 vars + reconstructed inline
 // - Header comment randomized or omitted entirely
 // - Seed values encoded via arithmetic expression, not raw integer literals
-const MERCURY_API_URL = String(process.env.MERCURY_API_URL || "https://getmercury.it/api/v1/obfuscate").replace(/\/+$/, "");
-const MERCURY_API_KEY = String(process.env.MERCURY_API_KEY || "").trim();
-const MERCURY_API_PRESETS = {
-  minimo: "minimum",
-  estandar: "standard",
-  maximo: "maximum",
-};
-
-async function obfuscateWithMercuryApi(source, mode, scriptId) {
-  const input = String(source || "");
-  if (!input.trim()) return input;
-  if (!MERCURY_API_KEY) return null;
-  const level = mode === "mercury-minimo" ? "minimo" : mode === "mercury-maximo" ? "maximo" : "estandar";
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 45_000);
-  try {
-    const response = await fetch(MERCURY_API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${MERCURY_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ code: input, preset: MERCURY_API_PRESETS[level], target: "luau" }),
-      signal: controller.signal,
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(`Mercury API HTTP ${response.status}`);
-    const output = typeof data.output === "string" ? data.output : "";
-    if (!output.trim()) throw new Error("Mercury API returned empty output");
-    if (output === input) throw new Error("Mercury API returned the original source unchanged");
-    return output;
-  } catch (error) {
-    console.error(`[obf] Mercury API failed for ${scriptId || "standalone"}:`, error.message);
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-const MERCURY_LARGE_FILE_BYTES = 500 * 1024;
-const MERCURY_LEVEL_PROFILES = {
-  minimo: { paddingRate: 0.21, engine: "light" },
-  estandar: { paddingRate: 0.27, engine: "mercury" },
-  maximo: { paddingRate: 0.32, engine: "strong" },
-};
-
-function mercuryProfile(mode, sourceBytes) {
-  const level = mode === "mercury-minimo" ? "minimo" : mode === "mercury-maximo" ? "maximo" : "estandar";
-  const profile = MERCURY_LEVEL_PROFILES[level];
-  const large = sourceBytes >= MERCURY_LARGE_FILE_BYTES;
-  return { level, large, paddingRate: large ? profile.paddingRate : 0, engine: profile.engine };
-}
-
 function obfuscateLua(plainSource, seedBuf, opts) {
   const src = String(plainSource || "");
   if (!src.trim()) return src;
@@ -1323,42 +1270,34 @@ const OBF_MODES = {
   },
 };
 
-const SELECTABLE_OBF_MODES = new Set(["mercury", "kyperum", "luau51", "light", "strong"]);
+const SELECTABLE_OBF_MODES = new Set(["prometheus", "kyperum", "luau51", "light", "strong"]);
 const OBF_MODE_LABELS = {
-  mercury: "Mercury · Estándar",
   kyperum: "Kyperum Obf",
   luau51: "Luau / Lua 5.1",
   light: "Light (max compatibility)",
   strong: "Strong (Kyperum + heavier look)",
 };
 const OBF_PROTECTION_LABELS = {
-  mercury: "Protección (Mercury) · Estándar",
   kyperum: "Protección (Kyperum) · Estándar",
   luau51: "Protección (Luau 5.1) · Estándar",
   light: "Protección (Light) · Compatible",
   strong: "Protección (Strong) · Reforzada",
 };
 function normalizeObfMode(mode) {
-  const candidate = String(mode || "mercury").toLowerCase().trim();
-  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
+  const candidate = String(mode || "prometheus").toLowerCase().trim();
+  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "prometheus";
 }
-const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo", "prometheus-minimo", "prometheus-estandar", "prometheus-maximo"]);
+const SCRIPT_OBF_MODES = new Set(["prometheus-minimo", "prometheus-estandar", "prometheus-maximo"]);
 const SCRIPT_OBF_LABELS = {
-  "mercury-minimo": "Mercury · Mínimo",
-  "mercury-estandar": "Mercury · Estándar",
-  "mercury-maximo": "Mercury · Máximo (recomendado)",
   "prometheus-minimo": "Prometheus · Light",
   "prometheus-estandar": "Prometheus · Medium",
   "prometheus-maximo": "Prometheus · Maximum",
 };
 function normalizeScriptObfMode(mode) {
   const c = String(mode || "").toLowerCase().trim();
-  // Prometheus is the only script-delivery engine. Legacy Mercury values are
-  // accepted from old records/forms but converted to the matching Prometheus level.
-  if (c === "prometheus-minimo" || c === "prometheus-estandar" || c === "prometheus-maximo") return c;
+  if (SCRIPT_OBF_MODES.has(c)) return c;
   if (c.endsWith("-minimo") || c === "prometheus-light" || c === "light" || c === "minimum" || c === "minimo") return "prometheus-minimo";
-  if (c.endsWith("-estandar") || c === "prometheus-medium" || c === "medium" || c === "standard" || c === "mercury") return "prometheus-estandar";
-  if (c.endsWith("-maximo") || c === "prometheus-maximum" || c === "maximum" || c === "max" || c === "native" || c === "") return "prometheus-maximo";
+  if (c.endsWith("-estandar") || c === "prometheus-medium" || c === "medium" || c === "standard") return "prometheus-estandar";
   return "prometheus-maximo";
 }
 function getScriptObfMode(script) {
@@ -1371,37 +1310,6 @@ function prometheusPresetFor(mode) {
   // produced runtime-incompatible output in this deployment.
   if (normalized === "prometheus-estandar" || normalized === "prometheus-maximo") return "Medium";
   return "Medium";
-}
-
-async function obfuscateMercuryForScript(source, script) {
-  const mode = getScriptObfMode(script);
-  const apiOutput = await obfuscateWithMercuryApi(source, mode, script && script.id);
-  if (apiOutput) return apiOutput;
-  if (MERCURY_API_KEY) console.warn("[obf] Using protected local Mercury fallback after API failure.");
-  else console.warn("[obf] MERCURY_API_KEY is not configured; using protected local Mercury fallback.");
-  return obfuscateForScript(source, script);
-}
-
-function obfuscateForScript(source, script) {
-  const mode = getScriptObfMode(script);
-  try {
-    // Deterministic seed per script+mode+source: the initial loader response and
-    // every ?pack= part request (possibly on another Railway instance) must slice
-    // the exact same obfuscated bytes, otherwise large scripts would corrupt.
-    const seedBuf = crypto.createHash("sha256")
-      .update(`kyperum-obf:${script && script.id}:${mode}:`)
-      .update(String(source || ""), "utf8")
-      .digest();
-    const profile = mercuryProfile(mode, Buffer.byteLength(String(source || ""), "utf8"));
-    const out = profile.engine === "light"
-      ? obfuscateLuaLight(source, seedBuf, { paddingRate: profile.paddingRate })
-      : obfuscateLua(source, seedBuf, { heavy: profile.level === "maximo", paddingRate: profile.paddingRate });
-    if (out && String(out).trim()) return out;
-    console.error(`[obf] mode ${mode} produced empty output for script ${script && script.id}`);
-  } catch (e) {
-    console.error(`[obf] mode ${mode} failed for script ${script && script.id}:`, e && e.message);
-  }
-  throw new Error(`Protection failed for script ${script && script.id || "unknown"}`);
 }
 
 const PROMETHEUS_ROOT = path.join(__dirname, "Prometheus");
@@ -1720,16 +1628,15 @@ ${v.r}()
 }
 
 function obfuscateByMode(source, mode, seedBuf) {
-  const m = String(mode || "mercury").toLowerCase().trim();
-  if (m === "mercury" || m === "mercury-standard" || m === "mercury_estandar" || m === "estandar" || m === "standard") {
-    // Protección (Mercury) Estándar: mismo motor VM de Kyperum con salida estilo Mercury
-    // (VM + cifrado, sin strings legibles). Los próximos obfuscadores se agregan aquí.
+  const m = String(mode || "prometheus").toLowerCase().trim();
+  if (m === "prometheus" || m === "prometheus-standard" || m === "prometheus_estandar" || m === "estandar" || m === "standard") {
+    // Prometheus estándar: VM + cifrado, sin strings legibles.
     return obfuscateLua(source, seedBuf);
   }
   if (m === "light") return obfuscateLuaLight(source, seedBuf);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source, seedBuf);
   if (m === "strong") {
-    // Same VM engine with heavier decoy/pool padding (Mercury Máximo path).
+    // Same VM engine with heavier decoy/pool padding (Prometheus maximum path).
     return obfuscateLua(source, seedBuf, { heavy: true });
   }
   // default: Kyperum Obf
@@ -1762,7 +1669,7 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
 function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieToken = "") {
   const payload = String(plain || "");
   // The payload already arrives obfuscated with the script's chosen mode
-  // (see obfuscateForScript); here it is only encrypted for transport.
+  // (see obfuscateLua); here it is only encrypted for transport.
   const key = crypto.randomBytes(32);
   const seed = crypto.randomBytes(4).readUInt32BE(0) >>> 0;
   const plainBuf = Buffer.from(payload, "utf8");
@@ -4627,9 +4534,7 @@ ${sourceCode}`;
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
     let plainSource;
     try {
-      plainSource = isPrometheusMode(getScriptObfMode(script))
-        ? await obfuscateWithPrometheus(rawSource, script)
-        : await obfuscateMercuryForScript(rawSource, script);
+      plainSource = await obfuscateWithPrometheus(rawSource, script);
     } catch (error) {
       console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
       return sendLua("-- Kyperum: Protection failed; no source was delivered.", 503);
@@ -4642,7 +4547,7 @@ ${sourceCode}`;
 
     // ----- Pack part download (multi-instance safe) -----
     // Multipart requests slice the same deterministic obfuscated payload used by
-    // the initial loader response (see obfuscateForScript seed).
+    // the initial loader response (see obfuscateLua seed).
     const isPack = req.query.pack === "1" || req.query.pack === "true";
     const partNum = req.query.part != null ? parseInt(req.query.part, 10) : NaN;
     if (isPack && Number.isFinite(partNum)) {
@@ -5890,7 +5795,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
-    <select id="scriptMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+    <select id="scriptProtectionLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="maximo">Máximo: es full protección (lag)</option>
       <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
       <option value="minimo">Light: es protección ligera</option>
@@ -5951,7 +5856,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
-    <select id="editMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+    <select id="editProtectionLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="maximo">Máximo: es full protección (lag)</option>
       <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
       <option value="minimo">Light: es protección ligera</option>
@@ -6034,34 +5939,31 @@ document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
 var PROT_DESC={
-  'mercury-minimo':['Protección (Mercury) · Mínimo','Más ligero y compatible. Reduce el peso y prioriza la velocidad de ejecución.'],
-  'mercury-estandar':['Protección (Mercury) · Estándar','Equilibrio entre rendimiento y protección con VM, cifrado y renombrado total.'],
-  'mercury-maximo':['Protección (Mercury) · Máximo (recomendado)','Con más protección: VM, cifrado multicapa reforzado, renombrado total y cero textos legibles.'],
-  'prometheus-minimo':['Protección (Prometheus · Light)','Preset Weak de Prometheus para el código original y las capas generadas.'],
-  'prometheus-estandar':['Protección (Prometheus · Medium)','Preset Medium aplicado al código original y a las capas generadas.'],
-  'prometheus-maximo':['Protección (Prometheus · Maximum)','Preset Strong de Prometheus aplicado al código original y a las capas generadas.']
+  'prometheus-minimo':['Light: protección ligera','Protección ligera para priorizar compatibilidad y velocidad de ejecución.'],
+  'prometheus-estandar':['Medium: protección full un poco optimizada (recomendado)','Protección full optimizada para equilibrar seguridad, tamaño y rendimiento.'],
+  'prometheus-maximo':['Máximo: full protección (lag)','Máximo nivel de protección; puede aumentar el tamaño y el tiempo de ejecución.']
 };
 function selectedScriptObf(selectId,levelId){
-  var level=$(levelId)&&$(levelId).value||'maximo';
+  var level=$(levelId)&&$(levelId).value||'estandar';
   return 'prometheus-'+level;
 }
 function syncProtection(selectId,titleId,descId,boxId,levelId){
   var sel=$(selectId); if(!sel)return;
-  var mode=selectedScriptObf(selectId,levelId),p=PROT_DESC[mode]||PROT_DESC['mercury-maximo'];
+  var mode=selectedScriptObf(selectId,levelId),p=PROT_DESC[mode]||PROT_DESC['prometheus-maximo'];
   var t=$(titleId),d=$(descId),level=$(levelId);
   if(t)t.textContent=p[0];
   if(d)d.textContent=p[1];
   if(level)level.style.display='block';
 }
 function initObfSelectors(){
-  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); $('scriptMercuryLevel').addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}
-  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}); $('editMercuryLevel').addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');});}
+  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}); $('scriptProtectionLevel').addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}
+  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');}); $('editProtectionLevel').addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');});}
 }
 initObfSelectors();
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
-  var obfMode=selectedScriptObf('scriptObfuscator','scriptMercuryLevel');
+  var obfMode=selectedScriptObf('scriptObfuscator','scriptProtectionLevel');
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
@@ -6097,7 +5999,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'prometheus-maximo'; eo.value='prometheus'; if(el)el.value=saved.replace(/^(?:mercury|prometheus)-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
+    var eo=$('editObfuscator'),el=$('editProtectionLevel'); if(eo){var saved=d.obfMode||'prometheus-maximo'; eo.value='prometheus'; if(el)el.value=saved.replace(/^prometheus-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -6113,7 +6015,7 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var obfMode=selectedScriptObf('editObfuscator','editMercuryLevel');
+    var obfMode=selectedScriptObf('editObfuscator','editProtectionLevel');
     var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
