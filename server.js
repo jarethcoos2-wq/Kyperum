@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const dns = require("dns").promises;
 const net = require("net");
 const os = require("os");
-const { execFile } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const { promisify } = require("util");
 const execFileAsync = promisify(execFile);
 const session = require("express-session");
@@ -1387,12 +1387,26 @@ const EXFUSCATOR_BIN_CANDIDATES = [
   path.join(__dirname, "bin", "exfuscator"),
 ].filter(Boolean);
 
+const EXFUSCATOR_HELP_CACHE = new Map();
+function isCompatibleExfuscatorBinary(candidate) {
+  if (EXFUSCATOR_HELP_CACHE.has(candidate)) return EXFUSCATOR_HELP_CACHE.get(candidate);
+  let compatible = false;
+  try {
+    if (!fs.statSync(candidate).isFile()) return false;
+    if (process.platform !== "win32") fs.accessSync(candidate, fs.constants.X_OK);
+    const help = execFileSync(candidate, ["--help"], {
+      encoding: "utf8", timeout: 5000, maxBuffer: 1024 * 1024, windowsHide: true,
+    });
+    // Kyperum passes these options and relies on the Roblox-compatible preset.
+    compatible = ["maximum-compatible", "--envlock", "--compression", "--report", "--watermark"]
+      .every(token => help.includes(token));
+  } catch { compatible = false; }
+  EXFUSCATOR_HELP_CACHE.set(candidate, compatible);
+  if (!compatible) console.error(`[obf] Ignoring incompatible ExFuscator binary: ${candidate}. Use the bundled Kyperum build or a matching ExFuscator release.`);
+  return compatible;
+}
 function findExfuscatorBinary() {
-  return EXFUSCATOR_BIN_CANDIDATES.find(candidate => {
-    try {
-      return fs.statSync(candidate).isFile() && (process.platform === "win32" || (fs.accessSync(candidate, fs.constants.X_OK), true));
-    } catch { return false; }
-  }) || null;
+  return EXFUSCATOR_BIN_CANDIDATES.find(isCompatibleExfuscatorBinary) || null;
 }
 
 async function obfuscateForScriptNative(source, script, stage = "payload") {
@@ -1401,7 +1415,7 @@ async function obfuscateForScriptNative(source, script, stage = "payload") {
 
   const binary = findExfuscatorBinary();
   if (!binary) {
-    throw new Error("ExFuscator native binary is missing. Build it with `npm run build:exfuscator` or set EXFUSCATOR_BIN.");
+    throw new Error("ExFuscator native binary is missing or incompatible. Build the bundled engine with `npm run build:exfuscator`; EXFUSCATOR_BIN must point to a Kyperum-compatible executable.");
   }
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-exf-"));
@@ -1428,12 +1442,30 @@ async function obfuscateForScriptNative(source, script, stage = "payload") {
       // Do not fingerprint-lock the generated HTTP/bootstrap transport.
       args.push("--envlock", "none");
     }
-    await execFileAsync(binary, args, { timeout, maxBuffer: 8 * 1024 * 1024 });
+    try {
+      await execFileAsync(binary, args, {
+        timeout,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+      });
+    } catch (error) {
+      const stderr = Buffer.isBuffer(error.stderr) ? error.stderr.toString("utf8") : String(error.stderr || "");
+      const stdout = Buffer.isBuffer(error.stdout) ? error.stdout.toString("utf8") : String(error.stdout || "");
+      const details = [
+        error.code ? `code=${error.code}` : "",
+        error.signal ? `signal=${error.signal}` : "",
+        stderr.trim() ? `stderr=${stderr.trim().slice(0, 4000)}` : "",
+        stdout.trim() ? `stdout=${stdout.trim().slice(0, 1500)}` : "",
+      ].filter(Boolean).join(" | ");
+      error.message = `${error.message}${details ? ` | ${details}` : ""}`;
+      throw error;
+    }
 
     const protectedSource = fs.readFileSync(outputPath, "utf8");
     if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
     if (protectedSource === input) throw new Error("ExFuscator returned the source unchanged");
-    console.log(`[obf] ExFuscator OK: script=${scriptId} stage=${stage} preset=${preset} input=${sourceBytes} output=${Buffer.byteLength(protectedSource, "utf8")}`);
+    const reportExists = fs.existsSync(reportPath);
+    console.log(`[obf] ExFuscator OK: script=${scriptId} stage=${stage} preset=${preset} input=${sourceBytes} output=${Buffer.byteLength(protectedSource, "utf8")} report=${reportExists ? "yes" : "no"}`);
     return protectedSource;
   } catch (error) {
     console.error(`[obf] ExFuscator FAILED: script=${scriptId} stage=${stage} preset=${preset}:`, error.message);
