@@ -1316,17 +1316,21 @@ function normalizeObfMode(mode) {
   const candidate = String(mode || "mercury").toLowerCase().trim();
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
 }
-const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo", "exfuscador"]);
+const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo", "exfuscador-minimo", "exfuscador-estandar", "exfuscador-maximo"]);
 const SCRIPT_OBF_LABELS = {
   "mercury-minimo": "Mercury · Mínimo",
   "mercury-estandar": "Mercury · Estándar",
   "mercury-maximo": "Mercury · Máximo (recomendado)",
-  exfuscador: "Exfuscador",
+  "exfuscador-minimo": "Exfuscador · Light",
+  "exfuscador-estandar": "Exfuscador · Medium",
+  "exfuscador-maximo": "Exfuscador · Maximum",
+  exfuscador: "Exfuscador · Maximum (legacy)",
 };
 function normalizeScriptObfMode(mode) {
   const c = String(mode || "").toLowerCase().trim();
   if (SCRIPT_OBF_MODES.has(c)) return c;
-  if (c === "exfuscator" || c === "exfuscator-native" || c === "native") return "exfuscador";
+  if (c === "exfuscator" || c === "exfuscator-native" || c === "native" || c === "exfuscador") return "exfuscador-maximo";
+  if (["exfuscador-minimo", "exfuscador-estandar", "exfuscador-maximo"].includes(c)) return c;
   if (c === "minimo" || c === "minimum" || c === "mercury-min") return "mercury-minimo";
   if (c === "maximo" || c === "maximum" || c === "max" || c === "mercury-max") return "mercury-maximo";
   // Legacy scripts saved as plain "mercury" (or anything else) deliver as Estándar.
@@ -1334,6 +1338,17 @@ function normalizeScriptObfMode(mode) {
 }
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
+}
+function isExfuscadorMode(mode) {
+  return String(mode || "").startsWith("exfuscador-");
+}
+function exfuscadorPresetFor(mode) {
+  const normalized = normalizeScriptObfMode(mode);
+  if (normalized === "exfuscador-minimo") return "light";
+  if (normalized === "exfuscador-estandar") return "medium";
+  // maximum-compatible keeps Roblox/Luau globals stable while applying the
+  // strongest preset intended for scripts that depend on executor APIs.
+  return "maximum-compatible";
 }
 async function obfuscateMercuryForScript(source, script) {
   const mode = getScriptObfMode(script);
@@ -1380,14 +1395,6 @@ function findExfuscatorBinary() {
   }) || null;
 }
 
-function exfuscatorPresetFor(script, sourceBytes) {
-  const profile = mercuryProfile(getScriptObfMode(script), sourceBytes);
-  if (!profile.large) return "light";
-  if (profile.level === "maximo") return "maximum";
-  if (profile.level === "minimo") return "light";
-  return "medium";
-}
-
 async function obfuscateForScriptNative(source, script, stage = "payload") {
   const input = String(source || "");
   if (!input.trim()) throw new Error(`ExFuscator received empty ${stage} source`);
@@ -1403,9 +1410,9 @@ async function obfuscateForScriptNative(source, script, stage = "payload") {
   const reportPath = path.join(tempDir, "report.json");
   const sourceBytes = Buffer.byteLength(input, "utf8");
   const scriptId = String(script?.id || "standalone");
-  // The user payload gets the full compatible preset. The generated transport
-  // loader contains the key/bootstrap and gets a light pass to keep startup lean.
-  const preset = stage === "loader" ? "light" : "maximum-compatible";
+  // Use the exact level selected in the dashboard for every generated layer:
+  // uploaded payload, key/bootstrap and final loader transport.
+  const preset = exfuscadorPresetFor(getScriptObfMode(script));
   const seed = crypto.createHash("sha256")
     .update(`exfuscador:${scriptId}:${stage}:`)
     .update(input, "utf8").digest().readBigUInt64BE(0).toString();
@@ -4600,7 +4607,7 @@ ${sourceCode}`;
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
     let plainSource;
     try {
-      plainSource = getScriptObfMode(script) === "exfuscador"
+      plainSource = isExfuscadorMode(getScriptObfMode(script))
         ? await obfuscateForScriptNative(rawSource, script)
         : await obfuscateMercuryForScript(rawSource, script);
     } catch (error) {
@@ -4657,7 +4664,7 @@ ${sourceCode}`;
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
       // ExFuscator mode protects the complete generated transport as a second
       // pass, so its embedded key resolution, bootstrap and loader are covered too.
-      const deliveredLoader = getScriptObfMode(script) === "exfuscador"
+      const deliveredLoader = isExfuscadorMode(getScriptObfMode(script))
         ? await obfuscateForScriptNative(boot, script, "loader")
         : boot;
       void incrementPublicMetric("loader_downloads");
@@ -5864,7 +5871,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="mercury" selected>Mercury (Recomendado)</option>
       <option value="exfuscador">Exfuscador</option>
     </select>
-    <select id="scriptMercuryLevel" aria-label="Nivel de Mercury" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+    <select id="scriptMercuryLevel" aria-label="Nivel de ofuscación" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Mínimo: Más ligero y compatible</option>
       <option value="estandar">Estándar: rendimiento y protección</option>
       <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
@@ -5926,7 +5933,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="mercury">Mercury (Recomendado)</option>
       <option value="exfuscador">Exfuscador</option>
     </select>
-    <select id="editMercuryLevel" aria-label="Nivel de Mercury" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+    <select id="editMercuryLevel" aria-label="Nivel de ofuscación" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Mínimo: Más ligero y compatible</option>
       <option value="estandar">Estándar: rendimiento y protección</option>
       <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
@@ -6012,13 +6019,14 @@ var PROT_DESC={
   'mercury-minimo':['Protección (Mercury) · Mínimo','Más ligero y compatible. Reduce el peso y prioriza la velocidad de ejecución.'],
   'mercury-estandar':['Protección (Mercury) · Estándar','Equilibrio entre rendimiento y protección con VM, cifrado y renombrado total.'],
   'mercury-maximo':['Protección (Mercury) · Máximo (recomendado)','Con más protección: VM, cifrado multicapa reforzado, renombrado total y cero textos legibles.'],
-  exfuscador:['Protección (Exfuscador)','Protege el script con el motor nativo Exfuscador. No requiere elegir un nivel adicional.']
+  'exfuscador-minimo':['Protección (Exfuscador · Light)','Preset Light para el código original y todas las capas generadas: payload, claves, Bootstrap y Loader.'],
+  'exfuscador-estandar':['Protección (Exfuscador · Medium)','Preset Medium aplicado de forma consistente al código original y a todas las capas generadas: claves, Bootstrap y Loader.'],
+  'exfuscador-maximo':['Protección (Exfuscador · Maximum)','Preset Maximum-compatible: la protección más fuerte compatible con globals de Roblox/Luau, aplicada al código original y a todas las capas generadas.']
 };
 function selectedScriptObf(selectId,levelId){
   var kind=$(selectId)&&$(selectId).value||'mercury';
-  if(kind==='exfuscador')return 'exfuscador';
   var level=$(levelId)&&$(levelId).value||'maximo';
-  return 'mercury-'+level;
+  return (kind==='exfuscador'?'exfuscador-':'mercury-')+level;
 }
 function syncProtection(selectId,titleId,descId,boxId,levelId){
   var sel=$(selectId); if(!sel)return;
@@ -6026,7 +6034,7 @@ function syncProtection(selectId,titleId,descId,boxId,levelId){
   var t=$(titleId),d=$(descId),level=$(levelId);
   if(t)t.textContent=p[0];
   if(d)d.textContent=p[1];
-  if(level)level.style.display=sel.value==='exfuscador'?'none':'block';
+  if(level)level.style.display='block';
 }
 function initObfSelectors(){
   var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); $('scriptMercuryLevel').addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}
@@ -6072,7 +6080,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-maximo'; eo.value=saved==='exfuscador'?'exfuscador':'mercury'; if(el)el.value=saved.replace('mercury-','')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
+    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-maximo'; eo.value=saved.indexOf('exfuscador')===0?'exfuscador':'mercury'; if(el)el.value=saved.replace(/^(?:mercury|exfuscador)-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
