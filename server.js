@@ -1374,7 +1374,9 @@ const EXFUSCATOR_BIN_CANDIDATES = [
 
 function findExfuscatorBinary() {
   return EXFUSCATOR_BIN_CANDIDATES.find(candidate => {
-    try { return fs.statSync(candidate).isFile(); } catch { return false; }
+    try {
+      return fs.statSync(candidate).isFile() && (process.platform === "win32" || (fs.accessSync(candidate, fs.constants.X_OK), true));
+    } catch { return false; }
   }) || null;
 }
 
@@ -1386,38 +1388,49 @@ function exfuscatorPresetFor(script, sourceBytes) {
   return "medium";
 }
 
-async function obfuscateForScriptNative(source, script) {
+async function obfuscateForScriptNative(source, script, stage = "payload") {
   const input = String(source || "");
-  if (!input.trim()) return input;
+  if (!input.trim()) throw new Error(`ExFuscator received empty ${stage} source`);
+
   const binary = findExfuscatorBinary();
   if (!binary) {
-    console.warn("[obf] ExFuscator native binary unavailable; using protected Mercury fallback.");
-    return obfuscateLua(input, crypto.createHash("sha256").update(`mercury-fallback:${script?.id || "standalone"}:${input}`).digest(), { heavy: true, paddingRate: 0.32 });
+    throw new Error("ExFuscator native binary is missing. Build it with `npm run build:exfuscator` or set EXFUSCATOR_BIN.");
   }
+
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-exf-"));
   const inputPath = path.join(tempDir, "input.lua");
   const outputPath = path.join(tempDir, "output.lua");
   const reportPath = path.join(tempDir, "report.json");
   const sourceBytes = Buffer.byteLength(input, "utf8");
-  const mode = getScriptObfMode(script);
+  const scriptId = String(script?.id || "standalone");
+  // The user payload gets the full compatible preset. The generated transport
+  // loader contains the key/bootstrap and gets a light pass to keep startup lean.
+  const preset = stage === "loader" ? "light" : "maximum-compatible";
   const seed = crypto.createHash("sha256")
-    .update(`exfuscador:${script?.id || "standalone"}:`)
+    .update(`exfuscador:${scriptId}:${stage}:`)
     .update(input, "utf8").digest().readBigUInt64BE(0).toString();
-  // Exfuscador is a single protection mode: no user-facing minimum/standard/max options.
-  const preset = "maximum-compatible";
+  const timeout = Math.min(300_000, Math.max(120_000, 120_000 + Math.ceil(sourceBytes / (1024 * 1024)) * 10_000));
+
   try {
     fs.writeFileSync(inputPath, input, "utf8");
-    await execFileAsync(binary, [inputPath, "--preset", preset, "--seed", seed,
-      "--envlock", "roblox-lite", "--watermark", `Kyperum:${script?.id || "standalone"}`,
-      "--compression", "auto", "--report", reportPath, "--output", outputPath, "--quiet"],
-      { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    const args = [inputPath, "--preset", preset, "--seed", seed,
+      "--compression", "auto", "--report", reportPath, "--output", outputPath, "--quiet"];
+    if (stage === "payload") {
+      args.push("--envlock", "roblox-lite", "--watermark", `Kyperum:${scriptId}`);
+    } else {
+      // Do not fingerprint-lock the generated HTTP/bootstrap transport.
+      args.push("--envlock", "none");
+    }
+    await execFileAsync(binary, args, { timeout, maxBuffer: 8 * 1024 * 1024 });
+
     const protectedSource = fs.readFileSync(outputPath, "utf8");
     if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
-    if (protectedSource === input) throw new Error("ExFuscator returned the original source unchanged");
+    if (protectedSource === input) throw new Error("ExFuscator returned the source unchanged");
+    console.log(`[obf] ExFuscator OK: script=${scriptId} stage=${stage} preset=${preset} input=${sourceBytes} output=${Buffer.byteLength(protectedSource, "utf8")}`);
     return protectedSource;
   } catch (error) {
-    console.error(`[obf] ExFuscator failed for ${script?.id || "standalone"} (${preset}):`, error.message);
-    return obfuscateForScript(input, script);
+    console.error(`[obf] ExFuscator FAILED: script=${scriptId} stage=${stage} preset=${preset}:`, error.message);
+    throw new Error(`ExFuscator failed at ${stage}: ${error.message}`);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -4592,7 +4605,7 @@ ${sourceCode}`;
         : await obfuscateMercuryForScript(rawSource, script);
     } catch (error) {
       console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
-      return sendLua(kickPlayer("Protect Error"), 503);
+      return sendLua("-- Kyperum: Protection failed; no source was delivered.", 503);
     }
     if (!plainSource || plainSource === rawSource) {
       console.error(`[loader] Protection produced unsafe output for ${scriptId}`);
@@ -4642,11 +4655,16 @@ ${sourceCode}`;
     try {
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
+      // ExFuscator mode protects the complete generated transport as a second
+      // pass, so its embedded key resolution, bootstrap and loader are covered too.
+      const deliveredLoader = getScriptObfMode(script) === "exfuscador"
+        ? await obfuscateForScriptNative(boot, script, "loader")
+        : boot;
       void incrementPublicMetric("loader_downloads");
-      return sendLua(boot);
+      return sendLua(deliveredLoader);
     } catch (e) {
-      console.error("buildSecureLoader failed:", e);
-      return sendLua(kickPlayer("Protect Error"));
+      console.error(`[loader] Final loader protection failed for ${scriptId}:`, e.message);
+      return sendLua("-- Kyperum: ExFuscator loader protection failed; no source was delivered.", 503);
     }
   }
 
