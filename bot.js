@@ -1702,9 +1702,17 @@ async function handleInteraction(interaction) {
             isFreeMode = cfg.freeMode && cfg.freeMode[scriptId] === true;
           }
 
+          const mobileRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`mobile_view:${scriptId}`)
+              .setLabel("Mobile Copy")
+              .setEmoji("📱")
+              .setStyle(ButtonStyle.Success)
+          );
+
           if (isFreeMode) {
             const loaderCode = `loadstring(game:HttpGet(${JSON.stringify(`${CONFIG.apiBase}/api/loader/${scriptId}.lua`)}))()`;
-            return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
+            return interaction.editReply({ content: loaderCode, components: [mobileRow] }).catch(() => {});
           }
 
           const keys = readKeys();
@@ -1721,7 +1729,7 @@ async function handleInteraction(interaction) {
 
           const loaderUrl = `${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua`;
           const loaderCode = `script_key = ${JSON.stringify(String(validKey.key))}\nloadstring(game:HttpGet(${JSON.stringify(loaderUrl)}))()`;
-          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader**\n\n\`\`\`lua\n${loaderCode}\n\`\`\``, components: [] }).catch(() => {});
+          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader**\n\n\`\`\`lua\n${loaderCode}\n\`\`\``, components: [mobileRow] }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
