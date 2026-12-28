@@ -5891,9 +5891,9 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="scriptMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Mínimo: Más ligero y compatible</option>
-      <option value="estandar">Estándar: rendimiento y protección</option>
-      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
+      <option value="maximo">Máximo: es full protección (lag)</option>
+      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
+      <option value="minimo">Light: es protección ligera</option>
     </select>
     <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="scriptProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
@@ -5952,9 +5952,9 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="editMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Mínimo: Más ligero y compatible</option>
-      <option value="estandar">Estándar: rendimiento y protección</option>
-      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
+      <option value="maximo">Máximo: es full protección (lag)</option>
+      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
+      <option value="minimo">Light: es protección ligera</option>
     </select>
     <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="editProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
