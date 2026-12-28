@@ -1726,7 +1726,7 @@ function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, cookieT
   const plainBuf = Buffer.from(payload, "utf8");
   const plainLen = plainBuf.length;
   // Larger chunks = fewer HTTP round-trips = fewer "Download failed part N"
-  const CHUNK = 150 * 1024;
+  const CHUNK = 200 * 1024;
   const keyLua = Array.from(key).join(",");
   const keyHex = key.toString("hex");
   const uk = String(userKey || "").toLowerCase().trim();
@@ -1867,7 +1867,7 @@ end`;
 
   // SMALL: inline — no extra HTTP (fixes download failed for normal scripts)
   // Most executors tolerate several hundred KB in one HttpGet body
-  const INLINE_MAX = 400 * 1024;
+  const INLINE_MAX = 500 * 1024;
   if (plainLen <= INLINE_MAX) {
     const enc = scrambleBuffer(plainBuf, key, seed);
     const b64 = enc.toString("base64");
