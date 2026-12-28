@@ -16,7 +16,10 @@ function walk(dir) {
 }
 walk(path.join(sourceRoot, "src"));
 sources.sort();
-const compiler = process.env.CXX || "g++";
+const hasCompiler = (name) => {
+  try { execFileSync(name, ["--version"], { stdio: "ignore" }); return true; } catch { return false; }
+};
+const compiler = process.env.CXX || (hasCompiler("clang++") ? "clang++" : "g++");
 const optimization = process.env.EXFUSCATOR_OPT_LEVEL || "0";
 const extraFlags = String(process.env.EXFUSCATOR_CXXFLAGS || "").trim().split(/\s+/).filter(Boolean);
 const args = ["-std=c++17", `-O${optimization}`, "-g0", "-Wall", "-Wextra", "-Isrc", ...extraFlags, ...sources, "-o", output];
