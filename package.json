@@ -8,11 +8,7 @@
     "start:server": "node server.js",
     "start:bot": "node bot.js",
     "start:all": "node server.js & node bot.js",
-    "build:exfuscator": "node scripts/build-exfuscator.js",
-    "test": "node --test test/*.test.js",
-    "prestart": "node scripts/ensure-exfuscator.js",
-    "prestart:server": "node scripts/ensure-exfuscator.js",
-    "prestart:all": "node scripts/ensure-exfuscator.js"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=18"
