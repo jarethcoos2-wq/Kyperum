@@ -1370,8 +1370,10 @@ function isPrometheusMode(mode) {
 function prometheusPresetFor(mode) {
   const normalized = normalizeScriptObfMode(mode);
   if (normalized === "prometheus-minimo") return "Weak";
-  if (normalized === "prometheus-estandar") return "Medium";
-  return "Strong";
+  // Maximum intentionally uses Prometheus Medium: the Strong preset has
+  // produced runtime-incompatible output in this deployment.
+  if (normalized === "prometheus-estandar" || normalized === "prometheus-maximo") return "Medium";
+  return "Medium";
 }
 
 async function obfuscateMercuryForScript(source, script) {
