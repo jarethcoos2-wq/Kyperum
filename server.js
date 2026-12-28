@@ -1442,7 +1442,7 @@ async function obfuscateWithPrometheus(source, script, stage = "payload") {
     fs.writeFileSync(inputPath, input, "utf8");
     const args = [PROMETHEUS_CLI, "--preset", preset, "--seed", String(seed), "--LuaU", "--nocolors", inputPath, "--out", outputPath];
     try {
-      await execFileAsync(lua, args, { cwd: PROMETHEUS_ROOT, env, timeout, maxBuffer: 24 * 1024 * 1024, windowsHide: true });
+      await execFileAsync(lua, args, { cwd: PROMETHEUS_ROOT, env: process.env, timeout, maxBuffer: 24 * 1024 * 1024, windowsHide: true });
     } catch (error) {
       const stderr = Buffer.isBuffer(error.stderr) ? error.stderr.toString("utf8") : String(error.stderr || "");
       const stdout = Buffer.isBuffer(error.stdout) ? error.stdout.toString("utf8") : String(error.stdout || "");
