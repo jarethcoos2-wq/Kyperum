@@ -1697,7 +1697,7 @@ async function handleInteraction(interaction) {
 
           const loaderUrl = `${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua`;
           const loaderCode = `script_key = ${JSON.stringify(String(validKey.key))}\nloadstring(game:HttpGet(${JSON.stringify(loaderUrl)}))()`;
-          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader**\n\n${loaderCode}`, components: [] }).catch(() => {});
+          return interaction.editReply({ content: loaderCode, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Mobile view error:", err);
           return interaction.editReply({ content: "❌ Failed to prepare Mobile view.", components: [] }).catch(() => {});
@@ -1751,7 +1751,7 @@ async function handleInteraction(interaction) {
 
           const loaderUrl = `${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua`;
           const loaderCode = `script_key = ${JSON.stringify(String(validKey.key))}\nloadstring(game:HttpGet(${JSON.stringify(loaderUrl)}))()`;
-          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader**\n\n${loaderCode}`, components: [mobileRow] }).catch(() => {});
+          return interaction.editReply({ content: `🔑 **Key:** \`${validKey.key}\`\n\n📜 **Loader**\n\n\`\`\`lua\n${loaderCode}\n\`\`\``, components: [mobileRow] }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
           return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
