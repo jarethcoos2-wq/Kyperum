@@ -1342,30 +1342,24 @@ function normalizeObfMode(mode) {
   const candidate = String(mode || "mercury").toLowerCase().trim();
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
 }
-const SCRIPT_OBF_MODES = new Set([
-  "mercury-minimo", "mercury-estandar", "mercury-maximo",
-  "exfuscador-light", "exfuscador-medium", "exfuscador-maximo", "exfuscador",
-]);
+const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo", "prometheus-minimo", "prometheus-estandar", "prometheus-maximo"]);
 const SCRIPT_OBF_LABELS = {
-  "mercury-minimo": "Light · Protección ligera",
-  "mercury-estandar": "Medium · Protección full optimizada (recomendado)",
-  "mercury-maximo": "Máximo · Full protección (lag)",
-  "exfuscador-light": "Exfuscador · Light · Protección ligera",
-  "exfuscador-medium": "Exfuscador · Medium · Protección full optimizada (recomendado)",
-  "exfuscador-maximo": "Exfuscador · Máximo · Full protección (lag)",
-  exfuscador: "Exfuscador · Máximo · Full protección (lag)",
+  "mercury-minimo": "Mercury · Mínimo",
+  "mercury-estandar": "Mercury · Estándar",
+  "mercury-maximo": "Mercury · Máximo (recomendado)",
+  "prometheus-minimo": "Prometheus · Light",
+  "prometheus-estandar": "Prometheus · Medium",
+  "prometheus-maximo": "Prometheus · Maximum",
 };
 function normalizeScriptObfMode(mode) {
   const c = String(mode || "").toLowerCase().trim();
-  if (SCRIPT_OBF_MODES.has(c)) return c;
-  if (c === "exfuscator" || c === "exfuscator-native" || c === "native") return "exfuscador";
-  if (c === "exfuscador-light" || c === "exfuscator-light") return "exfuscador-light";
-  if (c === "exfuscador-medium" || c === "exfuscator-medium") return "exfuscador-medium";
-  if (c === "exfuscador-maximo" || c === "exfuscator-maximum" || c === "exfuscator-max") return "exfuscador-maximo";
-  if (c === "minimo" || c === "minimum" || c === "mercury-min") return "mercury-minimo";
-  if (c === "maximo" || c === "maximum" || c === "max" || c === "mercury-max") return "mercury-maximo";
-  // Legacy scripts saved as plain "mercury" (or anything else) deliver as Estándar.
-  return "mercury-estandar";
+  // Prometheus is the only script-delivery engine. Legacy Mercury values are
+  // accepted from old records/forms but converted to the matching Prometheus level.
+  if (c === "prometheus-minimo" || c === "prometheus-estandar" || c === "prometheus-maximo") return c;
+  if (c.endsWith("-minimo") || c === "prometheus-light" || c === "light" || c === "minimum" || c === "minimo") return "prometheus-minimo";
+  if (c.endsWith("-estandar") || c === "prometheus-medium" || c === "medium" || c === "standard" || c === "mercury") return "prometheus-estandar";
+  if (c.endsWith("-maximo") || c === "prometheus-maximum" || c === "maximum" || c === "max" || c === "native" || c === "") return "prometheus-maximo";
+  return "prometheus-maximo";
 }
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
@@ -1410,61 +1404,20 @@ function obfuscateForScript(source, script) {
   throw new Error(`Protection failed for script ${script && script.id || "unknown"}`);
 }
 
-const EXFUSCATOR_BIN_CANDIDATES = [
-  process.env.EXFUSCATOR_BIN,
-  path.join(__dirname, "ExFuscator-main", "ExFuscator", "exfuscator"),
-  path.join(__dirname, "bin", "exfuscator"),
-].filter(Boolean);
-
-function findExfuscatorBinary() {
-  return EXFUSCATOR_BIN_CANDIDATES.find(candidate => {
-    try { return fs.statSync(candidate).isFile(); } catch { return false; }
-  }) || null;
-}
-
-function exfuscatorPresetFor(script, sourceBytes) {
-  const mode = getScriptObfMode(script);
-  if (mode === "exfuscador-light") return "light";
-  if (mode === "exfuscador-medium") return "medium";
-  if (mode === "exfuscador-maximo" || mode === "exfuscador") return "maximum";
-  return sourceBytes < MERCURY_LARGE_FILE_BYTES ? "light" : "medium";
-}
-
-async function obfuscateForScriptNative(source, script) {
-  const input = String(source || "");
-  if (!input.trim()) return input;
-  const binary = findExfuscatorBinary();
-  if (!binary) {
-    console.warn("[obf] ExFuscator native binary unavailable; using protected Mercury fallback.");
-    return obfuscateLua(input, crypto.createHash("sha256").update(`mercury-fallback:${script?.id || "standalone"}:${input}`).digest(), { heavy: true, paddingRate: 0.32 });
+const PROMETHEUS_ROOT = path.join(__dirname, "Prometheus");
+const PROMETHEUS_CLI = path.join(PROMETHEUS_ROOT, "cli.lua");
+const LUA_BIN_CANDIDATES = [process.env.PROMETHEUS_LUA_BIN, "lua5.1", "luajit", "lua"].filter(Boolean);
+let cachedLuaBinary = null;
+function findLuaBinary() {
+  if (cachedLuaBinary) return cachedLuaBinary;
+  for (const candidate of LUA_BIN_CANDIDATES) {
+    try {
+      execFileSync(candidate, ["-v"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: "ignore" });
+      cachedLuaBinary = candidate;
+      return candidate;
+    } catch {}
   }
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-exf-"));
-  const inputPath = path.join(tempDir, "input.lua");
-  const outputPath = path.join(tempDir, "output.lua");
-  const reportPath = path.join(tempDir, "report.json");
-  const sourceBytes = Buffer.byteLength(input, "utf8");
-  const mode = getScriptObfMode(script);
-  const seed = crypto.createHash("sha256")
-    .update(`exfuscador:${script?.id || "standalone"}:`)
-    .update(input, "utf8").digest().readBigUInt64BE(0).toString();
-  // Exfuscador is a single protection mode: no user-facing minimum/standard/max options.
-  const preset = exfuscatorPresetFor(script, sourceBytes);
-  try {
-    fs.writeFileSync(inputPath, input, "utf8");
-    await execFileAsync(binary, [inputPath, "--preset", preset, "--seed", seed,
-      "--envlock", "roblox-lite", "--watermark", `Kyperum:${script?.id || "standalone"}`,
-      "--compression", "auto", "--report", reportPath, "--output", outputPath, "--quiet"],
-      { timeout: 30_000, maxBuffer: 1024 * 1024 });
-    const protectedSource = fs.readFileSync(outputPath, "utf8");
-    if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
-    if (protectedSource === input) throw new Error("ExFuscator returned the original source unchanged");
-    return protectedSource;
-  } catch (error) {
-    console.error(`[obf] ExFuscator failed for ${script?.id || "standalone"} (${preset}):`, error.message);
-    return obfuscateForScript(input, script);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
+  throw new Error("Lua runtime not found. Install Lua 5.1+ or set PROMETHEUS_LUA_BIN.");
 }
 
 async function obfuscateWithPrometheus(source, script, stage = "payload") {
@@ -4674,8 +4627,8 @@ ${sourceCode}`;
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
     let plainSource;
     try {
-      plainSource = getScriptObfMode(script).startsWith("exfuscador-") || getScriptObfMode(script) === "exfuscador"
-        ? await obfuscateForScriptNative(rawSource, script)
+      plainSource = isPrometheusMode(getScriptObfMode(script))
+        ? await obfuscateWithPrometheus(rawSource, script)
         : await obfuscateMercuryForScript(rawSource, script);
     } catch (error) {
       console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
@@ -4731,7 +4684,9 @@ ${sourceCode}`;
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
       // Protect the generated transport separately; its encrypted payload remains data
       // until the loader decrypts and executes it once.
-      const deliveredLoader = boot;
+      const deliveredLoader = isPrometheusMode(getScriptObfMode(script))
+        ? await obfuscateWithPrometheus(boot, script, "loader")
+        : boot;
       void incrementPublicMetric("loader_downloads");
       return sendLua(deliveredLoader);
     } catch (e) {
@@ -5933,13 +5888,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="scriptObfuscator">Ofuscador</label>
     <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (recomendado)</option>
-      <option value="exfuscador">Exfuscador</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="scriptMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Light: es protección ligera</option>
-      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
-      <option value="maximo">Máximo: es full protección (lag)</option>
+      <option value="minimo">Mínimo: Más ligero y compatible</option>
+      <option value="estandar">Estándar: rendimiento y protección</option>
+      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
     </select>
     <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="scriptProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
@@ -5995,13 +5949,12 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="editObfuscator">Ofuscador</label>
     <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (recomendado)</option>
-      <option value="exfuscador">Exfuscador</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="editMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Light: es protección ligera</option>
-      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
-      <option value="maximo">Máximo: es full protección (lag)</option>
+      <option value="minimo">Mínimo: Más ligero y compatible</option>
+      <option value="estandar">Estándar: rendimiento y protección</option>
+      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
     </select>
     <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
       <b id="editProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
@@ -6081,21 +6034,16 @@ document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
 var PROT_DESC={
-  'mercury-minimo':['Light: protección ligera','Protección ligera para priorizar compatibilidad y velocidad de ejecución.'],
-  'mercury-estandar':['Medium: protección full optimizada (recomendado)','Protección full con optimización para equilibrar seguridad, tamaño y rendimiento.'],
-  'mercury-maximo':['Máximo: full protección (lag)','Máximo nivel de protección; puede aumentar el tamaño y el tiempo de ejecución.'],
-  'exfuscador-light':['Light: protección ligera','Preset light del nuevo Exfuscador: prioriza compatibilidad y velocidad.'],
-  'exfuscador-medium':['Medium: protección full optimizada (recomendado)','Preset medium del nuevo Exfuscador: protección full con optimización.'],
-  'exfuscador-maximo':['Máximo: full protección (lag)','Preset maximum del nuevo Exfuscador: máxima protección con mayor coste de ejecución.']
+  'mercury-minimo':['Protección (Mercury) · Mínimo','Más ligero y compatible. Reduce el peso y prioriza la velocidad de ejecución.'],
+  'mercury-estandar':['Protección (Mercury) · Estándar','Equilibrio entre rendimiento y protección con VM, cifrado y renombrado total.'],
+  'mercury-maximo':['Protección (Mercury) · Máximo (recomendado)','Con más protección: VM, cifrado multicapa reforzado, renombrado total y cero textos legibles.'],
+  'prometheus-minimo':['Protección (Prometheus · Light)','Preset Weak de Prometheus para el código original y las capas generadas.'],
+  'prometheus-estandar':['Protección (Prometheus · Medium)','Preset Medium aplicado al código original y a las capas generadas.'],
+  'prometheus-maximo':['Protección (Prometheus · Maximum)','Preset Strong de Prometheus aplicado al código original y a las capas generadas.']
 };
 function selectedScriptObf(selectId,levelId){
-  var kind=$(selectId)&&$(selectId).value||'mercury';
-  var level=$(levelId)&&$(levelId).value||'estandar';
-  if(kind==='exfuscador'){
-    var nativeLevel=level==='minimo'?'light':(level==='estandar'?'medium':'maximo');
-    return 'exfuscador-'+nativeLevel;
-  }
-  return 'mercury-'+level;
+  var level=$(levelId)&&$(levelId).value||'maximo';
+  return 'prometheus-'+level;
 }
 function syncProtection(selectId,titleId,descId,boxId,levelId){
   var sel=$(selectId); if(!sel)return;
@@ -6149,7 +6097,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-estandar'; eo.value=saved.indexOf('exfuscador')===0?'exfuscador':'mercury'; var savedLevel=saved==='exfuscador-light'?'minimo':(saved==='exfuscador-medium'?'estandar':(saved==='exfuscador-maximo'||saved==='exfuscador'?'maximo':saved.replace('mercury-','')||'estandar')); if(el)el.value=savedLevel; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
+    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'prometheus-maximo'; eo.value='prometheus'; if(el)el.value=saved.replace(/^(?:mercury|prometheus)-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
