@@ -687,6 +687,32 @@ async function initPostgres() {
       console.log("✅ Existing script source files migrated to PostgreSQL.");
     }
 
+    // One-time-compatible migration: every previously saved script now uses
+    // Prometheus at delivery time, preserving its selected protection level.
+    // Source files remain encrypted at rest and are not rewritten or duplicated.
+    let obfModesMigrated = 0;
+    for (const script of scripts) {
+      const current = String(script.obfMode || "").toLowerCase().trim();
+      let level = "maximo";
+      if (current.endsWith("-minimo") || current === "prometheus-light" || current === "light" || current === "minimum") level = "minimo";
+      else if (current.endsWith("-estandar") || current === "prometheus-medium" || current === "medium" || current === "standard" || current === "mercury") level = "estandar";
+      else if (current.endsWith("-maximo") || current === "prometheus-maximum" || current === "maximum" || current === "max") level = "maximo";
+      const migratedMode = `prometheus-${level}`;
+      if (script.obfMode !== migratedMode) {
+        script.obfMode = migratedMode;
+        obfModesMigrated++;
+      }
+    }
+    if (obfModesMigrated > 0) {
+      await client.query(
+        `INSERT INTO app_store (key, value, updated_at) VALUES ('scripts', $1::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [JSON.stringify(scripts)]
+      );
+      memoryStore.scripts = scripts;
+      console.log(`✅ Migrated ${obfModesMigrated} saved scripts to Prometheus; protection levels preserved.`);
+    }
+
     databaseReady = true;
     console.log("✅ PostgreSQL connected and data store initialized.");
   } finally {
@@ -1327,14 +1353,12 @@ const SCRIPT_OBF_LABELS = {
 };
 function normalizeScriptObfMode(mode) {
   const c = String(mode || "").toLowerCase().trim();
-  if (SCRIPT_OBF_MODES.has(c)) return c;
-  if (c === "" || c === "mercury") return "mercury-estandar";
-  if (c === "minimo" || c === "minimum" || c === "mercury-min") return "mercury-minimo";
-  if (c === "maximo" || c === "maximum" || c === "max" || c === "mercury-max") return "mercury-maximo";
-  // Older saved engine labels are migrated by their level suffix, without retaining that engine.
-  if (c.endsWith("-minimo") || c === "prometheus-light") return "prometheus-minimo";
-  if (c.endsWith("-estandar") || c === "prometheus-medium") return "prometheus-estandar";
-  if (c.endsWith("-maximo") || c === "native") return "prometheus-maximo";
+  // Prometheus is the only script-delivery engine. Legacy Mercury values are
+  // accepted from old records/forms but converted to the matching Prometheus level.
+  if (c === "prometheus-minimo" || c === "prometheus-estandar" || c === "prometheus-maximo") return c;
+  if (c.endsWith("-minimo") || c === "prometheus-light" || c === "light" || c === "minimum" || c === "minimo") return "prometheus-minimo";
+  if (c.endsWith("-estandar") || c === "prometheus-medium" || c === "medium" || c === "standard" || c === "mercury") return "prometheus-estandar";
+  if (c.endsWith("-maximo") || c === "prometheus-maximum" || c === "maximum" || c === "max" || c === "native" || c === "") return "prometheus-maximo";
   return "prometheus-maximo";
 }
 function getScriptObfMode(script) {
@@ -5865,8 +5889,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="scriptObfuscator">Ofuscador</label>
     <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (Recomendado)</option>
-      <option value="prometheus">Prometheus</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="scriptMercuryLevel" aria-label="Nivel de ofuscación" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Mínimo: Más ligero y compatible</option>
@@ -5927,8 +5950,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="editObfuscator">Ofuscador</label>
     <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury">Mercury (Recomendado)</option>
-      <option value="prometheus">Prometheus</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="editMercuryLevel" aria-label="Nivel de ofuscación" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Mínimo: Más ligero y compatible</option>
@@ -6021,9 +6043,8 @@ var PROT_DESC={
   'prometheus-maximo':['Protección (Prometheus · Maximum)','Preset Strong de Prometheus aplicado al código original y a las capas generadas.']
 };
 function selectedScriptObf(selectId,levelId){
-  var kind=$(selectId)&&$(selectId).value||'mercury';
   var level=$(levelId)&&$(levelId).value||'maximo';
-  return (kind==='prometheus'?'prometheus-':'mercury-')+level;
+  return 'prometheus-'+level;
 }
 function syncProtection(selectId,titleId,descId,boxId,levelId){
   var sel=$(selectId); if(!sel)return;
@@ -6077,7 +6098,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-maximo'; eo.value=saved.indexOf('prometheus')===0?'prometheus':'mercury'; if(el)el.value=saved.replace(/^(?:mercury|prometheus)-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
+    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'prometheus-maximo'; eo.value='prometheus'; if(el)el.value=saved.replace(/^(?:mercury|prometheus)-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
