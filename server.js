@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const dns = require("dns").promises;
 const net = require("net");
 const os = require("os");
-const { execFile } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const { promisify } = require("util");
 const execFileAsync = promisify(execFile);
 const session = require("express-session");
@@ -687,6 +687,32 @@ async function initPostgres() {
       console.log("✅ Existing script source files migrated to PostgreSQL.");
     }
 
+    // One-time-compatible migration: every previously saved script now uses
+    // Prometheus at delivery time, preserving its selected protection level.
+    // Source files remain encrypted at rest and are not rewritten or duplicated.
+    let obfModesMigrated = 0;
+    for (const script of scripts) {
+      const current = String(script.obfMode || "").toLowerCase().trim();
+      let level = "maximo";
+      if (current.endsWith("-minimo") || current === "prometheus-light" || current === "light" || current === "minimum") level = "minimo";
+      else if (current.endsWith("-estandar") || current === "prometheus-medium" || current === "medium" || current === "standard" || current === "mercury") level = "estandar";
+      else if (current.endsWith("-maximo") || current === "prometheus-maximum" || current === "maximum" || current === "max") level = "maximo";
+      const migratedMode = `prometheus-${level}`;
+      if (script.obfMode !== migratedMode) {
+        script.obfMode = migratedMode;
+        obfModesMigrated++;
+      }
+    }
+    if (obfModesMigrated > 0) {
+      await client.query(
+        `INSERT INTO app_store (key, value, updated_at) VALUES ('scripts', $1::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [JSON.stringify(scripts)]
+      );
+      memoryStore.scripts = scripts;
+      console.log(`✅ Migrated ${obfModesMigrated} saved scripts to Prometheus; protection levels preserved.`);
+    }
+
     databaseReady = true;
     console.log("✅ PostgreSQL connected and data store initialized.");
   } finally {
@@ -1344,6 +1370,18 @@ function normalizeScriptObfMode(mode) {
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
 }
+function isPrometheusMode(mode) {
+  return String(mode || "").startsWith("prometheus-");
+}
+function prometheusPresetFor(mode) {
+  const normalized = normalizeScriptObfMode(mode);
+  if (normalized === "prometheus-minimo") return "Weak";
+  // Maximum intentionally uses Prometheus Medium: the Strong preset has
+  // produced runtime-incompatible output in this deployment.
+  if (normalized === "prometheus-estandar" || normalized === "prometheus-maximo") return "Medium";
+  return "Medium";
+}
+
 async function obfuscateMercuryForScript(source, script) {
   const mode = getScriptObfMode(script);
   const apiOutput = await obfuscateWithMercuryApi(source, mode, script && script.id);
@@ -1403,12 +1441,21 @@ async function obfuscateForScriptNative(source, script) {
     console.warn("[obf] ExFuscator native binary unavailable; using protected Mercury fallback.");
     return obfuscateLua(input, crypto.createHash("sha256").update(`mercury-fallback:${script?.id || "standalone"}:${input}`).digest(), { heavy: true, paddingRate: 0.32 });
   }
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-exf-"));
+  throw new Error("Lua runtime not found. Install Lua 5.1+ or set PROMETHEUS_LUA_BIN.");
+}
+
+async function obfuscateWithPrometheus(source, script, stage = "payload") {
+  const input = String(source || "");
+  if (!input.trim()) throw new Error(`Prometheus received empty ${stage} source`);
+  if (!fs.existsSync(PROMETHEUS_CLI)) throw new Error("Prometheus CLI is missing from ./Prometheus/cli.lua");
+
+  const lua = findLuaBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-prom-"));
   const inputPath = path.join(tempDir, "input.lua");
   const outputPath = path.join(tempDir, "output.lua");
-  const reportPath = path.join(tempDir, "report.json");
   const sourceBytes = Buffer.byteLength(input, "utf8");
-  const mode = getScriptObfMode(script);
+  const scriptId = String(script?.id || "standalone");
+  const preset = prometheusPresetFor(getScriptObfMode(script));
   const seed = crypto.createHash("sha256")
     .update(`exfuscador:${script?.id || "standalone"}:`)
     .update(input, "utf8").digest().readBigUInt64BE(0).toString();
@@ -1416,17 +1463,25 @@ async function obfuscateForScriptNative(source, script) {
   const preset = exfuscatorPresetFor(script, sourceBytes);
   try {
     fs.writeFileSync(inputPath, input, "utf8");
-    await execFileAsync(binary, [inputPath, "--preset", preset, "--seed", seed,
-      "--envlock", "roblox-lite", "--watermark", `Kyperum:${script?.id || "standalone"}`,
-      "--compression", "auto", "--report", reportPath, "--output", outputPath, "--quiet"],
-      { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    const args = [PROMETHEUS_CLI, "--preset", preset, "--seed", String(seed), "--LuaU", "--nocolors", inputPath, "--out", outputPath];
+    try {
+      await execFileAsync(lua, args, { cwd: PROMETHEUS_ROOT, env: process.env, timeout, maxBuffer: 24 * 1024 * 1024, windowsHide: true });
+    } catch (error) {
+      const stderr = Buffer.isBuffer(error.stderr) ? error.stderr.toString("utf8") : String(error.stderr || "");
+      const stdout = Buffer.isBuffer(error.stdout) ? error.stdout.toString("utf8") : String(error.stdout || "");
+      const details = [error.code ? `code=${error.code}` : "", error.signal ? `signal=${error.signal}` : "",
+        stderr.trim() ? `stderr=${stderr.trim().slice(0, 4000)}` : "",
+        stdout.trim() ? `stdout=${stdout.trim().slice(0, 1500)}` : ""].filter(Boolean).join(" | ");
+      throw new Error(`${error.message}${details ? ` | ${details}` : ""}`);
+    }
     const protectedSource = fs.readFileSync(outputPath, "utf8");
-    if (!protectedSource.trim()) throw new Error("ExFuscator returned empty output");
-    if (protectedSource === input) throw new Error("ExFuscator returned the original source unchanged");
+    if (!protectedSource.trim()) throw new Error("Prometheus returned empty output");
+    if (protectedSource === input) throw new Error("Prometheus returned the source unchanged");
+    console.log(`[obf] Prometheus OK: script=${scriptId} stage=${stage} preset=${preset} input=${sourceBytes} output=${Buffer.byteLength(protectedSource, "utf8")}`);
     return protectedSource;
   } catch (error) {
-    console.error(`[obf] ExFuscator failed for ${script?.id || "standalone"} (${preset}):`, error.message);
-    return obfuscateForScript(input, script);
+    console.error(`[obf] Prometheus FAILED: script=${scriptId} stage=${stage} preset=${preset}:`, error.message);
+    throw new Error(`Prometheus failed at ${stage}: ${error.message}`);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -4596,12 +4651,12 @@ ${sourceCode}`;
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
     let plainSource;
     try {
-      plainSource = getScriptObfMode(script) === "exfuscador"
-        ? await obfuscateForScriptNative(rawSource, script)
+      plainSource = isPrometheusMode(getScriptObfMode(script))
+        ? await obfuscateWithPrometheus(rawSource, script)
         : await obfuscateMercuryForScript(rawSource, script);
     } catch (error) {
       console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
-      return sendLua(kickPlayer("Protect Error"), 503);
+      return sendLua("-- Kyperum: Protection failed; no source was delivered.", 503);
     }
     if (!plainSource || plainSource === rawSource) {
       console.error(`[loader] Protection produced unsafe output for ${scriptId}`);
@@ -4651,11 +4706,16 @@ ${sourceCode}`;
     try {
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
+      // Protect the generated transport separately; its encrypted payload remains data
+      // until the loader decrypts and executes it once.
+      const deliveredLoader = isPrometheusMode(getScriptObfMode(script))
+        ? await obfuscateWithPrometheus(boot, script, "loader")
+        : boot;
       void incrementPublicMetric("loader_downloads");
-      return sendLua(boot);
+      return sendLua(deliveredLoader);
     } catch (e) {
-      console.error("buildSecureLoader failed:", e);
-      return sendLua(kickPlayer("Protect Error"));
+      console.error(`[loader] Final loader protection failed for ${scriptId}:`, e.message);
+      return sendLua("-- Kyperum: Prometheus loader protection failed; no source was delivered.", 503);
     }
   }
 
@@ -5852,8 +5912,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="scriptObfuscator">Ofuscador</label>
     <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury" selected>Mercury (Recomendado)</option>
-      <option value="exfuscador">Exfuscador</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="scriptMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Light: es protección ligera</option>
@@ -5914,8 +5973,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
     <label class="l" for="editObfuscator">Ofuscador</label>
     <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="mercury">Mercury (Recomendado)</option>
-      <option value="exfuscador">Exfuscador</option>
+      <option value="prometheus" selected>Prometheus (motor único)</option>
     </select>
     <select id="editMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
       <option value="minimo">Light: es protección ligera</option>

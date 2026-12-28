@@ -8,7 +8,6 @@
     "start:server": "node server.js",
     "start:bot": "node bot.js",
     "start:all": "node server.js & node bot.js",
-    "build:exfuscator": "node scripts/build-exfuscator.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {
