@@ -670,6 +670,25 @@ const createExtras = function createExtras(ctx) {
     return { ms, label: formatDuration(ms) };
   }
 
+  function parseWhitelistDuration(input) {
+    const value = String(input ?? "").trim().toLowerCase();
+    if (value === "0") return { ms: null, label: "lifetime" };
+    const match = value.match(/^(\d+)\s*(m|h|d|mo|y)$/);
+    if (!match) return null;
+    const amount = Number(match[1]);
+    const unit = match[2];
+    const multipliers = {
+      m: 60 * 1000,
+      h: 60 * 60 * 1000,
+      d: 24 * 60 * 60 * 1000,
+      mo: 30 * 24 * 60 * 60 * 1000,
+      y: 365 * 24 * 60 * 60 * 1000,
+    };
+    const ms = amount * multipliers[unit];
+    if (!Number.isSafeInteger(ms) || ms < 60 * 1000) return null;
+    return { ms, label: value };
+  }
+
   function scriptOptions(scripts) {
     return [...scripts]
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -682,7 +701,7 @@ const createExtras = function createExtras(ctx) {
   }
 
   // ⭐ UPDATED: Whitelist publik dengan ping user/role + link panel
-  async function doWhitelist(interaction, { targetType, targetId, days, scriptId }) {
+  async function doWhitelist(interaction, { targetType, targetId, durationMs, scriptId }) {
     const scriptInfo = await fetchScriptById(scriptId);
     if (!scriptInfo) return "❌ That script no longer exists.";
 
@@ -698,7 +717,7 @@ const createExtras = function createExtras(ctx) {
     }
 
     const keys = readKeys();
-    const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+    const expiry = durationMs == null ? null : new Date(Date.now() + durationMs).toISOString();
     const cfgPanelGuild = readConfig()[panelInfo.guildId] || {};
     const cfgHere = readConfig()[interaction.guildId] || {};
     const buyerRoleId =
@@ -840,14 +859,17 @@ const createExtras = function createExtras(ctx) {
 
         const targetUser = interaction.options.getUser("user");
         const targetRole = interaction.options.getRole("role");
-        const days = interaction.options.getInteger("days");
+        const durationInput = interaction.options.getString("duration");
+        const parsedDuration = parseWhitelistDuration(durationInput);
 
         if (!targetUser && !targetRole) {
           await interaction.editReply({ content: "❌ Select a **user** or a **role**!" }).catch(() => {});
           return true;
         }
-        if (days === null || days < 0) {
-          await interaction.editReply({ content: "❌ Days must be 0 (lifetime) or more." }).catch(() => {});
+        if (!parsedDuration) {
+          await interaction.editReply({
+            content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo`, `1y` o `0` (lifetime)."
+          }).catch(() => {});
           return true;
         }
 
@@ -883,7 +905,7 @@ const createExtras = function createExtras(ctx) {
         }
 
         if (candidates.length === 1) {
-          const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId: candidates[0].id });
+          const msg = await doWhitelist(interaction, { targetType, targetId, durationMs: parsedDuration.ms, scriptId: candidates[0].id });
           // Post public whitelist message in the command channel; keep ephemeral reply as ack
           const isError = typeof msg === "string" && msg.startsWith("❌");
           if (!isError) {
@@ -897,12 +919,12 @@ const createExtras = function createExtras(ctx) {
 
         // Multiple scripts with panels → private dropdown
         const select = new StringSelectMenuBuilder()
-          .setCustomId(`whitelist_pick:${targetType}:${targetId}:${days}`)
+          .setCustomId(`whitelist_pick:${targetType}:${targetId}:${parsedDuration.ms ?? 0}`)
           .setPlaceholder("Select a script...")
           .addOptions(scriptOptions(candidates));
 
         await interaction.editReply({
-          content: `Select the script to whitelist ${targetType === "user" ? `<@${targetId}>` : `<@&${targetId}>`} for (${days === 0 ? "lifetime" : days + " day(s)"}):\n_Only scripts with a panel are listed._`,
+          content: `Select the script to whitelist ${targetType === "user" ? `<@${targetId}>` : `<@&${targetId}>`} for (${parsedDuration.label}):\n_Only scripts with a panel are listed._`,
           components: [new ActionRowBuilder().addComponents(select)]
         }).catch(() => {});
         return true;
@@ -1004,8 +1026,8 @@ const createExtras = function createExtras(ctx) {
           return true;
         }
 
-        const [, targetType, targetId, daysStr] = interaction.customId.split(":");
-        const days = parseInt(daysStr, 10);
+        const [, targetType, targetId, durationStr] = interaction.customId.split(":");
+        const durationMs = Number(durationStr) || null;
         const scriptId = interaction.values[0];
 
         if (!scriptHasPanel(scriptId)) {
@@ -1016,7 +1038,7 @@ const createExtras = function createExtras(ctx) {
           return true;
         }
 
-        const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId });
+        const msg = await doWhitelist(interaction, { targetType, targetId, durationMs, scriptId });
         const isError = typeof msg === "string" && msg.startsWith("❌");
         if (!isError) {
           try { await interaction.channel.send({ content: msg }); } catch {}
@@ -1078,7 +1100,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("whitelist")
     .setDescription("Whitelist a user/role for one of your scripts")
-    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
+    .addStringOption(o => o.setName("duration").setDescription("Duration: 1m, 1h, 1d, 1mo, 1y or 0=lifetime").setRequired(true))
     .addUserOption(o => o.setName("user").setDescription("User").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role").setRequired(false)),
 
@@ -1705,7 +1727,7 @@ async function handleInteraction(interaction) {
           const mobileRow = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
               .setCustomId(`mobile_view:${scriptId}`)
-              .setLabel("Mobile Copy")
+              .setLabel("Mobile view")
               .setEmoji("📱")
               .setStyle(ButtonStyle.Success)
           );
