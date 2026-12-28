@@ -1316,17 +1316,26 @@ function normalizeObfMode(mode) {
   const candidate = String(mode || "mercury").toLowerCase().trim();
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "mercury";
 }
-const SCRIPT_OBF_MODES = new Set(["mercury-minimo", "mercury-estandar", "mercury-maximo", "exfuscador"]);
+const SCRIPT_OBF_MODES = new Set([
+  "mercury-minimo", "mercury-estandar", "mercury-maximo",
+  "exfuscador-light", "exfuscador-medium", "exfuscador-maximo", "exfuscador",
+]);
 const SCRIPT_OBF_LABELS = {
-  "mercury-minimo": "Mercury · Mínimo",
-  "mercury-estandar": "Mercury · Estándar",
-  "mercury-maximo": "Mercury · Máximo (recomendado)",
-  exfuscador: "Exfuscador",
+  "mercury-minimo": "Light · Protección ligera",
+  "mercury-estandar": "Medium · Protección full optimizada (recomendado)",
+  "mercury-maximo": "Máximo · Full protección (lag)",
+  "exfuscador-light": "Exfuscador · Light · Protección ligera",
+  "exfuscador-medium": "Exfuscador · Medium · Protección full optimizada (recomendado)",
+  "exfuscador-maximo": "Exfuscador · Máximo · Full protección (lag)",
+  exfuscador: "Exfuscador · Máximo · Full protección (lag)",
 };
 function normalizeScriptObfMode(mode) {
   const c = String(mode || "").toLowerCase().trim();
   if (SCRIPT_OBF_MODES.has(c)) return c;
   if (c === "exfuscator" || c === "exfuscator-native" || c === "native") return "exfuscador";
+  if (c === "exfuscador-light" || c === "exfuscator-light") return "exfuscador-light";
+  if (c === "exfuscador-medium" || c === "exfuscator-medium") return "exfuscador-medium";
+  if (c === "exfuscador-maximo" || c === "exfuscator-maximum" || c === "exfuscator-max") return "exfuscador-maximo";
   if (c === "minimo" || c === "minimum" || c === "mercury-min") return "mercury-minimo";
   if (c === "maximo" || c === "maximum" || c === "max" || c === "mercury-max") return "mercury-maximo";
   // Legacy scripts saved as plain "mercury" (or anything else) deliver as Estándar.
@@ -1379,11 +1388,11 @@ function findExfuscatorBinary() {
 }
 
 function exfuscatorPresetFor(script, sourceBytes) {
-  const profile = mercuryProfile(getScriptObfMode(script), sourceBytes);
-  if (!profile.large) return "light";
-  if (profile.level === "maximo") return "maximum";
-  if (profile.level === "minimo") return "light";
-  return "medium";
+  const mode = getScriptObfMode(script);
+  if (mode === "exfuscador-light") return "light";
+  if (mode === "exfuscador-medium") return "medium";
+  if (mode === "exfuscador-maximo" || mode === "exfuscador") return "maximum";
+  return sourceBytes < MERCURY_LARGE_FILE_BYTES ? "light" : "medium";
 }
 
 async function obfuscateForScriptNative(source, script) {
@@ -1404,7 +1413,7 @@ async function obfuscateForScriptNative(source, script) {
     .update(`exfuscador:${script?.id || "standalone"}:`)
     .update(input, "utf8").digest().readBigUInt64BE(0).toString();
   // Exfuscador is a single protection mode: no user-facing minimum/standard/max options.
-  const preset = "maximum-compatible";
+  const preset = exfuscatorPresetFor(script, sourceBytes);
   try {
     fs.writeFileSync(inputPath, input, "utf8");
     await execFileAsync(binary, [inputPath, "--preset", preset, "--seed", seed,
@@ -2022,7 +2031,7 @@ function renderBannedPage(req, ban) {
     ${ban.reason ? `<div class="alert gold"><b>Reason:</b> ${escapeHtml(ban.reason)}</div>` : ""}
     <div class="stack" style="margin-top:22px"><a class="btn btn-gold btn-block" href="https://discord.gg/SqRbmuXXc" target="_blank" rel="noopener">Wanna appeal? Open a ticket in our Discord server.</a><a class="btn btn-ghost btn-block" href="/logout">Log out</a></div>
   </div></main>`;
-  return page({ req, title: "Kyperum — Banned", active: "", bare: true, body });
+  return page({ req, title: "Veryumauth — Banned", active: "", bare: true, body });
 }
 function isAdmin(req, res, next) {
   return requireAuth(req, res, () => {
@@ -2046,7 +2055,7 @@ const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link 
 const FAVICON = `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/jpeg" href="/assets/veryumauth-logo.jpg">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
@@ -2934,7 +2943,7 @@ ${FONTS}
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
 <header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/"><img class="brand-mark" src="/kyperum-logo.jpg" alt="">Kyperum</a>
+  <a class="brand" href="/"><img class="brand-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo">Veryumauth</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Home", "home")}
@@ -2951,12 +2960,12 @@ ${FONTS}
   <div class="nav-right">${right}</div>
 </div></header>
 <div class="workspace-bar" aria-label="Current section">
-  <div class="workspace-path"><span class="workspace-mark">K</span><span class="workspace-root">Kyperum</span><span class="workspace-sep">/</span><strong>${sectionName}</strong></div>
+  <div class="workspace-path"><span class="workspace-mark">V</span><span class="workspace-root">Veryumauth</span><span class="workspace-sep">/</span><strong>${sectionName}</strong></div>
   <div class="workspace-tools"><span class="workspace-caption">CONTROL SPACE</span>${active === "dashboard" ? `<a href="/profile">Account ↗</a>` : user ? `<a href="/dashboard">Open dashboard ↗</a>` : `<a href="/login">Sign in ↗</a>`}</div>
 </div>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
-  <span><img class="footer-mark" src="/kyperum-logo.jpg" alt=""> Kyperum — Lua script protection</span>
+  <span><img class="footer-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo"> Veryumauth — Lua script protection</span>
   <nav><a href="/pricing" data-i18n="nav.plans">Pricing</a><a href="/changelog">Changelog</a><a href="/statistics">Statistics</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
 </div></footer>`}
 <script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${script || ""}</script>
@@ -3030,10 +3039,10 @@ function planCards(currentUser) {
 app.get("/login", (req, res) => {
   if (req.session && req.session.user) return res.redirect(req.session.user.verifiedAt ? "/dashboard" : "/verify");
   res.send(page({
-    req, title: "Kyperum — Login", active: "", bare: true,
+    req, title: "Veryumauth — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <div class="brand" style="justify-content:center;margin-bottom:18px"><img class="brand-mark" src="/kyperum-logo.jpg" alt="">Kyperum</div>
-      <h1>Log in to Kyperum</h1>
+      <div class="brand" style="justify-content:center;margin-bottom:18px"><img class="brand-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo">Veryumauth</div>
+      <h1>Log in to Veryumauth</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
         <a class="btn btn-discord btn-block" href="/auth/discord">Login with Discord</a>
@@ -4670,7 +4679,7 @@ ${sourceCode}`;
   const loaderDisplay = `loadstring(game:HttpGet("${loaderUrl}"))()`;
 
   return res.status(200).send(page({
-    req, title: `Kyperum • ${script.name}`, active: "", bare: true,
+    req, title: `Veryumauth • ${script.name}`, active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%)">
       <span class="badge prem">K Source protected</span>
       <h1 style="margin-top:14px">${escapeHtml(script.name)}</h1>
@@ -5153,7 +5162,7 @@ app.get("/", (req, res) => {
     </div>
   </section>
 </main>`;
-  res.send(page({ req, title: "Kyperum — Lua Protection System", active: "home", body }));
+  res.send(page({ req, title: "Veryumauth — Lua Protection System", active: "home", body }));
 });
 
 app.get("/pricing", (req, res) => {
@@ -5204,7 +5213,7 @@ app.get("/pricing", (req, res) => {
     </div>
   </div>
 </main>`;
-  res.send(page({ req, title: "Kyperum — Pricing", active: "pricing", body }));
+  res.send(page({ req, title: "Veryumauth — Pricing", active: "pricing", body }));
 });
 
 // ==================== REDEEM ====================
@@ -5258,7 +5267,7 @@ async function redeem(){
     setTimeout(function(){location.href='/dashboard';},1400);
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Redeem key';}
 }`;
-  res.send(page({ req, title: "Kyperum — Redeem Premium", active: "redeem", body, script, bare: true }));
+  res.send(page({ req, title: "Veryumauth — Redeem Premium", active: "redeem", body, script, bare: true }));
 });
 
 // ==================== PROFILE ====================
@@ -5308,7 +5317,7 @@ app.get("/profile", requireAuth, (req, res) => {
     ${ownerControls}
   </section>
 </main>`;
-  res.send(page({ req, title: "Kyperum — Perfil", active: "profile", body }));
+  res.send(page({ req, title: "Veryumauth — Perfil", active: "profile", body }));
 });
 
 // ==================== DASHBOARD ====================
@@ -5327,7 +5336,7 @@ app.get("/obf", requireAuth, (req, res) => {
 
   res.send(page({
     req,
-    title: "Kyperum • OBF Script",
+    title: "Veryumauth • OBF Script",
     active: "obf",
     body: `
 <main class="wrap obf-page" style="padding:40px 0 60px">
@@ -5726,7 +5735,7 @@ $('appearanceSave').addEventListener('click',async function(){
   finally{$('appearanceSave').disabled=!appearanceGuild.value;$('appearanceSave').textContent='Aplicar perfil del bot';}
 });
 loadAppearanceGuilds();`;
-  res.send(page({ req, title: "Kyperum — Server Appearance", active: "appearance", body, script }));
+  res.send(page({ req, title: "Veryumauth — Server Appearance", active: "appearance", body, script }));
 });
 
 app.get("/dashboard", requireAuth, (req, res) => {
@@ -5786,7 +5795,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
 </style>
 <main class="wrap" style="padding-bottom:40px">
   <div class="page-head dashboard-head">
-    <div class="dashboard-kicker"><i></i> Kyperum / Script control</div>
+    <div class="dashboard-kicker"><i></i> Veryumauth / Script control</div>
     <h1>Dashboard</h1>
     <p>Protect, deploy, and manage your Lua scripts. Your Discord bot handles keys, whitelists, and panels.</p>
     <div class="dashboard-tools" style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -5811,7 +5820,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
 
   <div class="dashboard-workspace">
   <div class="dashboard-create-area">
-  <div class="h-row dashboard-section-title"><h2>Kyperum Auth</h2><div class="ln"></div></div>
+  <div class="h-row dashboard-section-title"><h2>Veryumauth Auth</h2><div class="ln"></div></div>
   <section class="auth-guide" id="authGuide">
     <div>
       <b>Configura tu primer script en 3 pasos</b>
@@ -5846,14 +5855,14 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="mercury" selected>Mercury (Recomendado)</option>
       <option value="exfuscador">Exfuscador</option>
     </select>
-    <select id="scriptMercuryLevel" aria-label="Nivel de Mercury" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Mínimo: Más ligero y compatible</option>
-      <option value="estandar">Estándar: rendimiento y protección</option>
-      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
+    <select id="scriptMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="minimo">Light: es protección ligera</option>
+      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
+      <option value="maximo">Máximo: es full protección (lag)</option>
     </select>
     <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="scriptProtectionTitle" style="color:#4ade80">Protección (Mercury) · Mínimo</b>
-      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Mínimo: la protección más ligera, el script corre más rápido. En la prueba con el mismo hub, el archivo Mínimo pesó 92 KB frente a 163 KB del Estándar.</p>
+      <b id="scriptProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
+      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Protección full optimizada para equilibrar protección, tamaño y velocidad de ejecución.</p>
     </div>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
@@ -5890,7 +5899,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <div class="auth-code"><div class="auth-gutter" id="editSourceGutter">1</div><pre class="auth-highlight" id="editSourceHighlight"></pre><textarea id="editSource" spellcheck="false" wrap="off" placeholder="Paste your Lua source here"></textarea></div>
       <div class="auth-diagnostic" id="editSourceDiagnostic">Local structural check ready. Click a diagnostic to jump to its line.</div>
       <div class="auth-ai">
-        <div class="auth-ai-head"><b>✦ Kyperum Auth AI</b><span id="authAiStatus">Ready for a text question or voice prompt.</span></div>
+        <div class="auth-ai-head"><b>✦ Veryumauth Auth AI</b><span id="authAiStatus">Ready for a text question or voice prompt.</span></div>
         <textarea id="authPrompt" maxlength="2000" placeholder="Ask about this code or its diagnostics..."></textarea>
         <div class="auth-ai-note">The source is sent to the AI provider configured on this server. Voice input needs browser support and a secure connection.</div>
         <div class="auth-ai-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="runAuthAssistant(false)">Analyze / Ask</button><button type="button" class="btn btn-ghost btn-sm" id="authVoiceButton" onclick="toggleAuthVoice()">Use voice</button><button type="button" class="btn btn-ghost btn-sm" onclick="speakAuthAnswer()">Read answer aloud</button><button type="button" class="btn btn-gold btn-sm" id="authApplyButton" onclick="applyAuthCorrection()" hidden>Apply code correction</button></div>
@@ -5908,14 +5917,14 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="mercury">Mercury (Recomendado)</option>
       <option value="exfuscador">Exfuscador</option>
     </select>
-    <select id="editMercuryLevel" aria-label="Nivel de Mercury" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="minimo">Mínimo: Más ligero y compatible</option>
-      <option value="estandar">Estándar: rendimiento y protección</option>
-      <option value="maximo" selected>Máximo: Con más protección (recomendado)</option>
+    <select id="editMercuryLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
+      <option value="minimo">Light: es protección ligera</option>
+      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
+      <option value="maximo">Máximo: es full protección (lag)</option>
     </select>
     <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="editProtectionTitle" style="color:#4ade80">Protección (Mercury) · Mínimo</b>
-      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Mínimo: la protección más ligera, el script corre más rápido. En la prueba con el mismo hub, el archivo Mínimo pesó 92 KB frente a 163 KB del Estándar.</p>
+      <b id="editProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
+      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Protección full optimizada para equilibrar protección, tamaño y velocidad de ejecución.</p>
     </div>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
@@ -5991,15 +6000,20 @@ document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
 var PROT_DESC={
-  'mercury-minimo':['Protección (Mercury) · Mínimo','Más ligero y compatible. Reduce el peso y prioriza la velocidad de ejecución.'],
-  'mercury-estandar':['Protección (Mercury) · Estándar','Equilibrio entre rendimiento y protección con VM, cifrado y renombrado total.'],
-  'mercury-maximo':['Protección (Mercury) · Máximo (recomendado)','Con más protección: VM, cifrado multicapa reforzado, renombrado total y cero textos legibles.'],
-  exfuscador:['Protección (Exfuscador)','Protege el script con el motor nativo Exfuscador. No requiere elegir un nivel adicional.']
+  'mercury-minimo':['Light: protección ligera','Protección ligera para priorizar compatibilidad y velocidad de ejecución.'],
+  'mercury-estandar':['Medium: protección full optimizada (recomendado)','Protección full con optimización para equilibrar seguridad, tamaño y rendimiento.'],
+  'mercury-maximo':['Máximo: full protección (lag)','Máximo nivel de protección; puede aumentar el tamaño y el tiempo de ejecución.'],
+  'exfuscador-light':['Light: protección ligera','Preset light del nuevo Exfuscador: prioriza compatibilidad y velocidad.'],
+  'exfuscador-medium':['Medium: protección full optimizada (recomendado)','Preset medium del nuevo Exfuscador: protección full con optimización.'],
+  'exfuscador-maximo':['Máximo: full protección (lag)','Preset maximum del nuevo Exfuscador: máxima protección con mayor coste de ejecución.']
 };
 function selectedScriptObf(selectId,levelId){
   var kind=$(selectId)&&$(selectId).value||'mercury';
-  if(kind==='exfuscador')return 'exfuscador';
-  var level=$(levelId)&&$(levelId).value||'maximo';
+  var level=$(levelId)&&$(levelId).value||'estandar';
+  if(kind==='exfuscador'){
+    var nativeLevel=level==='minimo'?'light':(level==='estandar'?'medium':'maximo');
+    return 'exfuscador-'+nativeLevel;
+  }
   return 'mercury-'+level;
 }
 function syncProtection(selectId,titleId,descId,boxId,levelId){
@@ -6008,7 +6022,7 @@ function syncProtection(selectId,titleId,descId,boxId,levelId){
   var t=$(titleId),d=$(descId),level=$(levelId);
   if(t)t.textContent=p[0];
   if(d)d.textContent=p[1];
-  if(level)level.style.display=sel.value==='exfuscador'?'none':'block';
+  if(level)level.style.display='block';
 }
 function initObfSelectors(){
   var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); $('scriptMercuryLevel').addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptMercuryLevel');}
@@ -6054,7 +6068,7 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-maximo'; eo.value=saved==='exfuscador'?'exfuscador':'mercury'; if(el)el.value=saved.replace('mercury-','')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
+    var eo=$('editObfuscator'),el=$('editMercuryLevel'); if(eo){var saved=d.obfMode||'mercury-estandar'; eo.value=saved.indexOf('exfuscador')===0?'exfuscador':'mercury'; var savedLevel=saved==='exfuscador-light'?'minimo':(saved==='exfuscador-medium'?'estandar':(saved==='exfuscador-maximo'||saved==='exfuscador'?'maximo':saved.replace('mercury-','')||'estandar')); if(el)el.value=savedLevel; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editMercuryLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -6080,7 +6094,7 @@ async function saveEdit(){
 $('editModal').addEventListener('click',function(e){if(e.target.id==='editModal')closeEdit();});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;var fullscreen=document.querySelector('.auth-editor.auth-fullscreen');if(fullscreen){fullscreen.classList.remove('auth-fullscreen');return;}if($('editModal').classList.contains('show'))closeEdit();});`;
 
-  res.send(page({ req, title: "Kyperum — Dashboard", active: "dashboard", body, script }));
+  res.send(page({ req, title: "Veryumauth — Dashboard", active: "dashboard", body, script }));
 });
 
 // ==================== ADMIN: PLAYER SOURCE ====================
@@ -6277,7 +6291,7 @@ document.getElementById('srcSearch').addEventListener('input', function(e){
 
   res.send(page({
     req,
-    title: "Kyperum — Player",
+    title: "Veryumauth — Player",
     active: "sources",
     body,
   }));
@@ -6325,7 +6339,7 @@ async function sendGlobalLogMessage(){try{const d=await adminFetch('/api/admin/l
 async function saveDiscount(){try{const d=await adminFetch('/api/admin/discount',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({percent:document.getElementById('discountPercent').value,endsAt:document.getElementById('discountEnds').value})});toast('Descuento activado','ok');document.getElementById('discountState').textContent='Activo: '+d.discount.percent+'% hasta '+(d.discount.endsAt||'sin fecha');}catch(e){toast(e.message,'err')}}
 async function clearDiscount(){try{await adminFetch('/api/admin/discount',{method:'DELETE'});toast('Descuento desactivado','ok');location.reload()}catch(e){toast(e.message,'err')}}
 `;
-  res.send(page({ req, title: "Kyperum — Secret Admin", active: "admin", body, script }));
+  res.send(page({ req, title: "Veryumauth — Secret Admin", active: "admin", body, script }));
 });
 
 // ==================== HEALTH CHECK ====================
