@@ -9,6 +9,8 @@ Configura en Railway:
 - `BOT_TOKEN`: token del único bot de Discord. Kyperum ejecuta una sola instancia.
 - `API_BASE`: URL pública de la API/servidor Kyperum.
 - `API_SECRET`: secreto compartido entre el bot y la API.
+- `MERCURY_API_KEY`: clave privada de Mercury para proteger con `minimum`, `standard` o `maximum`; nunca la guardes en el repositorio.
+- `MERCURY_API_URL`: opcional; por defecto `https://getmercury.it/api/v1/obfuscate`.
 - `DISCORD_CLIENT_ID`: ID de la aplicación Discord (opcional si se usa el valor configurado por defecto).
 
 El servicio de API también necesita acceso al mismo `BOT_TOKEN` (o `BOT_TOKEN_1`) para publicar los registros de ejecución en el canal de Discord creado por `/logs`.

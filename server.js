@@ -830,6 +830,44 @@ function isScriptFree(script, botConfig = readBotConfig()) {
 // - Roll key split across 2 vars + reconstructed inline
 // - Header comment randomized or omitted entirely
 // - Seed values encoded via arithmetic expression, not raw integer literals
+const MERCURY_API_URL = String(process.env.MERCURY_API_URL || "https://getmercury.it/api/v1/obfuscate").replace(/\/+$/, "");
+const MERCURY_API_KEY = String(process.env.MERCURY_API_KEY || "").trim();
+const MERCURY_API_PRESETS = {
+  minimo: "minimum",
+  estandar: "standard",
+  maximo: "maximum",
+};
+
+async function obfuscateWithMercuryApi(source, mode, scriptId) {
+  const input = String(source || "");
+  if (!input.trim()) return input;
+  if (!MERCURY_API_KEY) return null;
+  const level = mode === "mercury-minimo" ? "minimo" : mode === "mercury-maximo" ? "maximo" : "estandar";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45_000);
+  try {
+    const response = await fetch(MERCURY_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${MERCURY_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ code: input, preset: MERCURY_API_PRESETS[level], target: "luau" }),
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`Mercury API HTTP ${response.status}`);
+    const output = typeof data.output === "string" ? data.output : "";
+    if (!output.trim()) throw new Error("Mercury API returned empty output");
+    return output;
+  } catch (error) {
+    console.error(`[obf] Mercury API failed for ${scriptId || "standalone"}:`, error.message);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 const MERCURY_LARGE_FILE_BYTES = 500 * 1024;
 const MERCURY_LEVEL_PROFILES = {
   minimo: { paddingRate: 0.21, engine: "light" },
@@ -1296,6 +1334,15 @@ function normalizeScriptObfMode(mode) {
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
 }
+async function obfuscateMercuryForScript(source, script) {
+  const mode = getScriptObfMode(script);
+  const apiOutput = await obfuscateWithMercuryApi(source, mode, script && script.id);
+  if (apiOutput) return apiOutput;
+  if (MERCURY_API_KEY) console.warn("[obf] Using protected local Mercury fallback after API failure.");
+  else console.warn("[obf] MERCURY_API_KEY is not configured; using protected local Mercury fallback.");
+  return obfuscateForScript(source, script);
+}
+
 function obfuscateForScript(source, script) {
   const mode = getScriptObfMode(script);
   try {
@@ -4538,7 +4585,7 @@ ${sourceCode}`;
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
     const plainSource = getScriptObfMode(script) === "exfuscador"
       ? await obfuscateForScriptNative(rawSource, script)
-      : obfuscateForScript(rawSource, script);
+      : await obfuscateMercuryForScript(rawSource, script);
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
     // ----- Pack part download (multi-instance safe) -----
