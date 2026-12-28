@@ -11,12 +11,21 @@ const candidates = [
   path.join(root, 'bin', 'exfuscator'),
 ].filter(Boolean);
 
-if (candidates.some((file) => {
-  try { return fs.statSync(file).isFile(); } catch { return false; }
-})) {
-  console.log('[exfuscator] Native binary found; build skipped.');
+function isCompatibleBinary(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    if (process.platform !== 'win32') fs.accessSync(file, fs.constants.X_OK);
+    const result = spawnSync(file, ['--help'], { encoding: 'utf8', timeout: 5000, maxBuffer: 1024 * 1024 });
+    const help = `${result.stdout || ''}\n${result.stderr || ''}`;
+    return result.status === 0 && ['maximum-compatible', '--envlock', '--compression', '--report', '--watermark'].every(token => help.includes(token));
+  } catch { return false; }
+}
+
+if (candidates.some(isCompatibleBinary)) {
+  console.log('[exfuscator] Compatible native binary found; build skipped.');
   process.exit(0);
 }
+console.warn('[exfuscator] No compatible native binary found; will compile the bundled Kyperum engine.');
 
 const compilerCandidates = process.env.CXX ? [process.env.CXX] : ['clang++', 'g++'];
 const compiler = compilerCandidates.find((name) => {
@@ -24,8 +33,8 @@ const compiler = compilerCandidates.find((name) => {
   return !check.error && check.status === 0;
 });
 if (!compiler) {
-  console.warn('[exfuscator] Neither clang++ nor g++ is available. Native ExFuscator mode will fail closed until the binary is built or EXFUSCATOR_BIN is set.');
-  process.exit(0);
+  console.error('[exfuscator] ERROR: no native ExFuscator binary and neither clang++ nor g++ is available. Install a C++17 compiler (g++/clang++) or set EXFUSCATOR_BIN to an executable compatible with this Kyperum build.');
+  process.exit(1);
 }
 
 console.log('[exfuscator] Native binary not found; compiling it now...');
@@ -36,6 +45,6 @@ try {
     env: process.env,
   });
 } catch (error) {
-  console.error('[exfuscator] Build failed. The server can start, but ExFuscator-selected deliveries will return a protection error instead of silently switching engines.');
-  process.exitCode = 0;
+  console.error('[exfuscator] Build failed. Aborting startup so the deployment does not appear healthy while ExFuscator delivery is unavailable.');
+  process.exitCode = 1;
 }
