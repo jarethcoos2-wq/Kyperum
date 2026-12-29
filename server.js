@@ -539,7 +539,7 @@ async function upsertDiscordUser(discordUser) {
   );
 
   const row = await pool.query(
-    `SELECT selected_bot, preferred_language, preferred_country, verified_at FROM users WHERE discord_id = $1`,
+    `SELECT selected_bot, preferred_language, preferred_country, web_theme_color, verified_at FROM users WHERE discord_id = $1`,
     [String(discordUser.id)]
   );
   const selectedBot = row.rows[0]?.selected_bot || null;
@@ -551,6 +551,7 @@ async function upsertDiscordUser(discordUser) {
     selectedBot: selectedBot === "1" ? "1" : null,
     preferredLanguage: isSupportedUiLanguage(row.rows[0]?.preferred_language) ? row.rows[0].preferred_language : "en",
     preferredCountry: normalizeCountryCode(row.rows[0]?.preferred_country),
+    webThemeColor: normalizeWebThemeColor(row.rows[0]?.web_theme_color),
     verifiedAt: row.rows[0]?.verified_at || null,
   };
 }
@@ -586,6 +587,7 @@ async function initPostgres() {
         selected_bot TEXT,
         preferred_language TEXT NOT NULL DEFAULT 'en',
         preferred_country TEXT NOT NULL DEFAULT 'US',
+        web_theme_color TEXT NOT NULL DEFAULT '#B7FF47',
         first_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_login TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -603,6 +605,7 @@ async function initPostgres() {
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_bot TEXT`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'en'`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_country TEXT NOT NULL DEFAULT 'US'`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS web_theme_color TEXT NOT NULL DEFAULT '#B7FF47'`);
 
     // Persistent express-session data: Discord login survives Railway restarts/deploys.
     await client.query(`
@@ -1851,6 +1854,14 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+function normalizeWebThemeColor(value) {
+  const color = String(value || "#B7FF47").trim().toUpperCase();
+  return /^#[0-9A-F]{6}$/.test(color) ? color : "#B7FF47";
+}
+function themeCssFor(color) {
+  const safe = normalizeWebThemeColor(color);
+  return `:root{--gold:${safe};--amber:${safe};--violet:${safe};--violet2:${safe};--cyan:${safe};--grad-gold:linear-gradient(120deg,color-mix(in srgb,${safe} 72%,white),${safe});--grad-violet:linear-gradient(120deg,color-mix(in srgb,${safe} 64%,white),${safe})}`;
+}
 function fmtDate(d) {
   return new Date(d).toISOString().slice(0, 10);
 }
@@ -2793,6 +2804,7 @@ function page({ req, title, active, body, script, bare }) {
   const localeLanguage = isSupportedUiLanguage(user?.preferredLanguage) ? user.preferredLanguage : "en";
   const localeCountry = normalizeCountryCode(user?.preferredCountry);
   const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
+  const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", changelog: "nav.changelog", statistics: "nav.statistics", redeem: "nav.redeem", profile: "nav.account" };
   const sectionName = ({ home: "HOME", dashboard: "DASHBOARD", appearance: "BOT IDENTITY", obf: "OBFUSCATOR", pricing: "PLANS", changelog: "CHANGELOG", statistics: "STATISTICS", redeem: "REDEEM", profile: "ACCOUNT" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}" data-i18n="${navTranslations[key] || ""}"${active === key ? ' class="on"' : ""}>${label}</a>`;
@@ -2811,6 +2823,7 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
+<style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
 <header class="nav"><div class="wrap nav-in">
@@ -3118,6 +3131,23 @@ app.post("/api/preferences/locale", async (req, res) => {
   } catch (err) {
     console.error("Failed to save locale preferences:", err.message);
     return res.status(500).json({ error: "Could not save preferences." });
+  }
+});
+
+app.post("/api/preferences/theme", async (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user) return res.status(401).json({ error: "Not logged in" });
+  const color = normalizeWebThemeColor(req.body?.color);
+  if (!/^#[0-9A-F]{6}$/.test(String(req.body?.color || "").trim().toUpperCase())) {
+    return res.status(400).json({ error: "Choose a valid six-digit HEX color." });
+  }
+  try {
+    await pool.query(`UPDATE users SET web_theme_color = $2, updated_at = NOW() WHERE discord_id = $1`, [String(user.id), color]);
+    user.webThemeColor = color;
+    return res.json({ ok: true, color });
+  } catch (err) {
+    console.error("Failed to save web theme color:", err.message);
+    return res.status(500).json({ error: "Could not save the website color." });
   }
 });
 
@@ -4939,6 +4969,7 @@ app.get("/api/public/statistics", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-29", title: "Mercury integrado en scripts y color de cuenta", text: "Mercury ya puede seleccionarse al crear o editar scripts con los niveles Mínimo, Estándar y Máximo (recomendado). Se añadió el color personalizable de la web en Cuenta/Perfil, aplicado a los acentos de la interfaz; la personalización del embed del panel continúa disponible desde Bot identity." },
     { date: "2026-12-26", title: "Kyperum Auth: editor funcional y validación real", text: "Se corrigió la generación del JavaScript inline, la sincronización al importar o abrir fuentes, el resaltado Lua, la numeración, la búsqueda con coincidencias resaltadas, el reemplazo, el salto a diagnósticos, la sangría, los pares de delimitadores y la guía de tres pasos. Se añadió validación de sintaxis con el compilador oficial `luau-compile --only-parse` (requiere instalar el binario en el servidor), además del asistente IA con correcciones aplicables (requiere configurar su API). El reconocimiento y la lectura por voz usan Web Speech y dependen del navegador, el permiso de micrófono y HTTPS." },
     { date: "2026-12-26", title: "Filtro de fuentes peligrosas (retirado)", text: "Se retiró la política que bloqueaba loadstring/load, solicitudes HTTP, APIs de executor, módulos remotos y URLs de webhooks al validar o entregar fuentes. La validación sintáctica de Luau y los controles de acceso por key y HWID se mantienen." },
     { date: "2026-12-22", title: "Acceso Free o Private por script", text: "Al crear o editar un script, ahora puedes elegir Free (público: cualquiera puede obtenerlo desde el panel de funciones o usar un loader copiado, sin key) o Private (requiere key, como antes). Private es el modo predeterminado; los scripts existentes conservan el acceso que ya tenían." },
@@ -5192,11 +5223,33 @@ app.get("/profile", requireAuth, (req, res) => {
         <p id="localePreferenceStatus" role="status" aria-live="polite" style="grid-column:1/-1;margin:0"></p>
       </form>
     </div>
+    <div class="profile-card profile-actions">
+      <span class="profile-label">Color de la web</span>
+      <strong>Personaliza tu interfaz</strong>
+      <p>Elige el color de acento que se aplicará a botones, enlaces, badges y resaltados de tu cuenta.</p>
+      <form id="webThemePreferences" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px">
+        <input id="webThemeColor" type="color" value="${escapeHtml(normalizeWebThemeColor(user.webThemeColor))}" aria-label="Color de la web" style="width:58px;height:44px;padding:3px;cursor:pointer">
+        <input id="webThemeHex" type="text" value="${escapeHtml(normalizeWebThemeColor(user.webThemeColor))}" maxlength="7" inputmode="text" aria-label="Código HEX del color" style="width:112px;text-transform:uppercase">
+        <span id="webThemePreview" style="display:inline-flex;align-items:center;gap:8px;color:${escapeHtml(normalizeWebThemeColor(user.webThemeColor))}"><i style="width:18px;height:18px;border-radius:50%;background:${escapeHtml(normalizeWebThemeColor(user.webThemeColor))};box-shadow:0 0 16px ${escapeHtml(normalizeWebThemeColor(user.webThemeColor))}"></i>Vista previa</span>
+        <button class="btn btn-gold btn-sm" type="submit">Guardar color</button>
+        <span id="webThemeStatus" role="status" aria-live="polite" style="width:100%"></span>
+      </form>
+    </div>
     <div class="profile-card profile-actions profile-session"><span class="profile-label" data-i18n="profile.session">Sesión</span><strong data-i18n="profile.connectedAccount">Cuenta conectada</strong><p>Cierra la sesión de Kyperum en este dispositivo.</p><a class="btn btn-ghost btn-sm" href="/logout" data-i18n="profile.logout">Cerrar sesión</a></div>
     ${ownerControls}
   </section>
 </main>`;
-  res.send(page({ req, title: "Veryumauth — Perfil", active: "profile", body }));
+  const script = String.raw`
+(function(){
+  var form=document.getElementById('webThemePreferences');if(!form)return;
+  var picker=document.getElementById('webThemeColor'),hex=document.getElementById('webThemeHex'),preview=document.getElementById('webThemePreview'),status=document.getElementById('webThemeStatus');
+  function valid(value){return /^#[0-9a-f]{6}$/i.test(String(value||''));}
+  function paint(value){if(!valid(value))return;var color=String(value).toUpperCase();picker.value=color;hex.value=color;preview.style.color=color;preview.firstElementChild.style.background=color;preview.firstElementChild.style.boxShadow='0 0 16px '+color;}
+  picker.addEventListener('input',function(){paint(picker.value);});
+  hex.addEventListener('input',function(){var value=hex.value.trim();if(valid(value))paint(value);});
+  form.addEventListener('submit',async function(event){event.preventDefault();var value=hex.value.trim().toUpperCase();if(!valid(value)){status.textContent='Usa un color HEX como #B7FF47.';status.style.color='var(--bad)';return;}var button=form.querySelector('button');button.disabled=true;status.textContent='Guardando…';status.style.color='var(--mute)';try{var response=await fetch('/api/preferences/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color:value})});var data=await response.json().catch(function(){return {};});if(!response.ok)throw new Error(data.error||'No se pudo guardar.');status.textContent='Color guardado. Actualizando la web…';status.style.color='var(--ok)';setTimeout(function(){location.reload();},350);}catch(error){status.textContent=error.message;status.style.color='var(--bad)';button.disabled=false;}});
+})();`;
+  res.send(page({ req, title: "Veryumauth — Perfil", active: "profile", body, script }));
 });
 
 // ==================== DASHBOARD ====================
