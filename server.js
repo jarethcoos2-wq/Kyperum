@@ -1291,10 +1291,10 @@ function normalizeObfMode(mode) {
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "kyperum";
 }
 const SCRIPT_OBF_LABELS = {
-  none: "Kyperum KM1 (compatibilidad)",
-  "mercury-minimum": "Mercury · Minimum",
-  "mercury-standard": "Mercury · Standard",
-  "mercury-maximum": "Mercury · Maximum",
+  none: "Legacy (compatible)",
+  "mercury-minimum": "Mínimo: la protección más ligera · mayor velocidad",
+  "mercury-standard": "Estándar: equilibrio entre protección y rendimiento",
+  "mercury-maximum": "Máximo: la protección más fuerte (recomendado)",
 };
 const SCRIPT_OBF_MODES = new Set(Object.keys(SCRIPT_OBF_LABELS));
 function normalizeScriptObfMode(mode) {
@@ -5759,12 +5759,11 @@ app.get("/dashboard", requireAuth, (req, res) => {
     </div>
     <label class="l" for="scriptObfMode">Obfuscator</label>
     <select id="scriptObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
-      <option value="none" selected>Kyperum KM1 — compatibility</option>
-      <option value="mercury-minimum">Mercury — Minimum</option>
-      <option value="mercury-standard">Mercury — Standard</option>
-      <option value="mercury-maximum">Mercury — Maximum</option>
+      <option value="mercury-minimum">Mínimo: la protección más ligera, el script corre más rápido</option>
+      <option value="mercury-standard">Estándar: equilibrio entre protección y rendimiento</option>
+      <option value="mercury-maximum" selected>Máximo: la protección más fuerte (recomendado)</option>
     </select>
-    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Mercury procesa un único Lua/Luau de hasta 1 MB y lo prepara antes de cifrarlo para el loader. Requiere configurar MERCURY_API_KEY en el servidor.</p>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Mercury procesa un único Lua/Luau de hasta 1 MB. Máximo es el nivel recomendado; requiere MERCURY_API_KEY en el servidor.</p>
     <label class="l" for="scriptAccessMode">Access mode</label>
     <select id="scriptAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
       <option value="private" selected>Private — key required</option>
@@ -5774,7 +5773,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <p style="color:var(--mute);font-size:12px;margin:12px 0">Elige Mercury para enviar el source a la API oficial y almacenar el resultado preparado para el loader. Tus scripts existentes mantienen el modo compatible.</p>
+    <p style="color:var(--mute);font-size:12px;margin:12px 0">Selecciona el nivel de protección Mercury; el resultado se prepara antes de cifrarse para el loader.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -5815,12 +5814,11 @@ app.get("/dashboard", requireAuth, (req, res) => {
     </div>
     <label class="l" for="editObfMode">Obfuscator</label>
     <select id="editObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
-      <option value="none">Kyperum KM1 — compatibility</option>
-      <option value="mercury-minimum">Mercury — Minimum</option>
-      <option value="mercury-standard">Mercury — Standard</option>
-      <option value="mercury-maximum">Mercury — Maximum</option>
+      <option value="mercury-minimum">Mínimo: la protección más ligera, el script corre más rápido</option>
+      <option value="mercury-standard">Estándar: equilibrio entre protección y rendimiento</option>
+      <option value="mercury-maximum" selected>Máximo: la protección más fuerte (recomendado)</option>
     </select>
-    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Si cambias el modo a Mercury, el source original se conserva para futuras ediciones y el payload ejecutable se regenera.</p>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">El source original se conserva cifrado para futuras ediciones y el payload ejecutable se regenera con el nivel seleccionado.</p>
     <label class="l" for="editAccessMode">Access mode</label>
     <select id="editAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
       <option value="private">Private — key required</option>
