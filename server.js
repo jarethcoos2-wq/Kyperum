@@ -2760,7 +2760,7 @@ var KYPERUM_I18N={
   'nav.redeem':['Redeem','Canjear','Resgatar','Activer','Einlösen','Riscatta','Tukarkan','引き換え','兑换','استرداد','रिडीम करें','사용하기','Активировать','Kullan','Đổi mã','แลกรับ'],
   'nav.account':['Account','Cuenta','Conta','Compte','Konto','Account','Akun','アカウント','账户','الحساب','खाता','계정','Аккаунт','Hesap','Tài khoản','บัญชี'],
   'nav.login':['Login with Discord','Iniciar sesión con Discord','Entrar com Discord','Se connecter avec Discord','Mit Discord anmelden','Accedi con Discord','Masuk dengan Discord','Discordでログイン','使用 Discord 登录','تسجيل الدخول عبر Discord','Discord से लॉगिन करें','Discord로 로그인','Войти через Discord','Discord ile giriş yap','Đăng nhập bằng Discord','เข้าสู่ระบบด้วย Discord'],
-  'profile.tag':['K · Account center','K · Centro de cuenta','K · Central da conta','K · Centre du compte','K · Kontozentrale','K · Centro account','K · Pusat akun','K · アカウントセンター','K · 账户中心','K · مركز الحساب','K · खाता केंद्र','K · 계정 센터','K · Центр аккаунта','K · Hesap merkezi','K · Trung tâm tài khoản','K · ศูนย์บัญชี'],
+  'profile.tag':['V · Account center','V · Centro de cuenta','V · Central da conta','V · Centre du compte','V · Kontozentrale','V · Centro account','V · Pusat akun','V · アカウントセンター','V · 账户中心','V · مركز الحساب','V · खाता केंद्र','V · 계정 센터','V · Центр аккаунта','V · Hesap merkezi','V · Trung tâm tài khoản','V · ศูนย์บัญชี'],
   'profile.title':['Profile','Perfil','Perfil','Profil','Profil','Profilo','Profil','プロフィール','个人资料','الملف الشخصي','प्रोफ़ाइल','프로필','Профиль','Profil','Hồ sơ','โปรไฟล์'],
   'profile.intro':['Manage your account, plan, and Veryumauth connections from one place.','Administra tu cuenta, tu plan y las conexiones de Veryumauth desde un solo lugar.','Gerencie sua conta, plano e conexões do Veryumauth em um só lugar.','Gérez votre compte, votre offre et vos connexions Veryumauth au même endroit.','Verwalte dein Konto, deinen Tarif und deine Veryumauth-Verbindungen an einem Ort.','Gestisci account, piano e connessioni Veryumauth da un unico posto.','Kelola akun, paket, dan koneksi Veryumauth dari satu tempat.','アカウント、プラン、Veryumauthとの接続をまとめて管理できます。','在一个地方管理你的账户、套餐和 Veryumauth 连接。','أدِر حسابك وخطتك واتصالات Veryumauth من مكان واحد.','अपना खाता, योजना और Veryumauth कनेक्शन एक ही जगह प्रबंधित करें।','계정, 요금제 및 Veryumauth 연결을 한곳에서 관리하세요.','Управляйте аккаунтом, тарифом и подключениями Veryumauth в одном месте.','Hesabınızı, planınızı ve Veryumauth bağlantılarınızı tek yerden yönetin.','Quản lý tài khoản, gói dịch vụ và kết nối Veryumauth tại một nơi.','จัดการบัญชี แพ็กเกจ และการเชื่อมต่อ Veryumauth ได้ในที่เดียว'],
   'profile.currentPlan':['Current plan','Plan actual','Plano atual','Offre actuelle','Aktueller Tarif','Piano attuale','Paket saat ini','現在のプラン','当前套餐','الخطة الحالية','वर्तमान योजना','현재 요금제','Текущий тариф','Mevcut plan','Gói hiện tại','แพ็กเกจปัจจุบัน'],
@@ -2888,7 +2888,7 @@ function planCards(currentUser) {
     ${freeBtn}
   </div>
   <div class="plan prem plan-premium">
-    <h3>Premium <span class="badge prem">K</span></h3>
+    <h3>Premium <span class="badge prem">V</span></h3>
     <div class="price"><span class="localized-price" data-price-idr="${prices.premiumIdrAmount}" data-price-usd="${prices.premiumUsdAmount}">${prices.premiumIdr} / ${prices.premiumUsd}</span></div>
     <div class="note">More slots and full seller tools.</div>
     <ul>
@@ -4062,7 +4062,7 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   entry.redeemedAt = new Date().toISOString();
   writePremiumKeys(keys);
 
-  console.log(`K ${finalPlan} key redeemed by ${userId} (${user.username}) → expiry: ${newExpiry || "lifetime"}`);
+  console.log(`V ${finalPlan} key redeemed by ${userId} (${user.username}) → expiry: ${newExpiry || "lifetime"}`);
   res.json({
     success: true,
     plan: finalPlan,
@@ -4246,7 +4246,7 @@ async function triggerExecutionLogAsync({ scriptId, key, hwid, userId, username 
 
     const payload = {
       embeds: [{
-        title: "K Script Executed",
+        title: "V Script Executed",
         color: 0xFFD700,
         fields: [
           { name: "📜 Script", value: scriptName, inline: false },
@@ -4255,7 +4255,7 @@ async function triggerExecutionLogAsync({ scriptId, key, hwid, userId, username 
           { name: "🖥️ HWID", value: hwid || "Not provided", inline: false },
         ],
         timestamp: new Date().toISOString(),
-        footer: { text: "Veryumauth K" },
+        footer: { text: "Veryumauth V" },
       }]
     };
     const sends = [];
@@ -4618,7 +4618,7 @@ ${sourceCode}`;
   return res.status(200).send(page({
     req, title: `Veryumauth • ${script.name}`, active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%)">
-      <span class="badge prem">K Source protected</span>
+      <span class="badge prem">V Source protected</span>
       <h1 style="margin-top:14px">${escapeHtml(script.name)}</h1>
       <p>Copy the loader below and run it in your executor.</p>
       <div class="code">${escapeHtml(loaderDisplay.replace(/\\\\n/g, "\\n"))}</div>
@@ -5169,7 +5169,7 @@ app.get("/redeem", requireAuth, (req, res) => {
 <main class="wrap center redeem-page">
   <aside class="redeem-story">
     <span class="redeem-eyebrow">VERYUMAUTH / PLAN ACTIVATION</span>
-    <div class="redeem-orbit" aria-hidden="true"><span>K</span></div>
+    <div class="redeem-orbit" aria-hidden="true"><span>V</span></div>
     <h2>More room.<br><em>More control.</em></h2>
     <p>Activate the plan attached to your key and return to managing your scripts from one workspace.</p>
     <div class="redeem-checklist"><span><i>01</i> Paste the key from Veryumauth staff</span><span><i>02</i> Confirm the upgrade</span><span><i>03</i> Continue to your dashboard</span></div>
@@ -5227,7 +5227,7 @@ app.get("/profile", requireAuth, (req, res) => {
   const body = `
 <main class="wrap" style="padding-bottom:60px">
   <div class="page-head">
-    <span class="badge prem" data-i18n="profile.tag">K · Account center</span>
+    <span class="badge prem" data-i18n="profile.tag">V · Account center</span>
     <h1 data-i18n="profile.title">Perfil</h1>
     <p data-i18n="profile.intro">Administra tu cuenta, tu plan y las conexiones de Veryumauth desde un solo lugar.</p>
   </div>
@@ -5320,7 +5320,7 @@ app.get("/obf", requireAuth, (req, res) => {
 
   <aside class="obf-rail">
     <span class="obf-rail-label">VERYUMAUTH / LUA TOOLKIT</span>
-    <div class="obf-rail-icon" aria-hidden="true">K/</div>
+    <div class="obf-rail-icon" aria-hidden="true">V/</div>
     <h2>Prepare your<br><em>Lua source.</em></h2>
     <p>Choose a compatible mode, add your source, and download the processed file. This standalone tool does not change your Discord panels.</p>
     <div class="obf-rail-steps">
@@ -5625,7 +5625,7 @@ app.get("/appearance", requireAuth, (req, res) => {
       <p style="color:var(--mute);font-size:13px;margin:-6px 0 18px">Esto representa el perfil de Veryumauth como miembro del servidor seleccionado, no un embed.</p>
       <div id="appearancePreviewCard" style="background:#2b2d31;border-radius:12px;padding:18px;min-height:160px;color:#dbdee1">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-          <div id="appearanceAvatarFallback" style="width:52px;height:52px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-size:20px;font-weight:800;color:#101010">K</div>
+          <div id="appearanceAvatarFallback" style="width:52px;height:52px;border-radius:50%;background:var(--grad-gold);display:grid;place-items:center;font-size:20px;font-weight:800;color:#101010">V</div>
           <img id="appearanceAvatarPreview" alt="Avatar del bot en este servidor" style="display:none;width:52px;height:52px;border-radius:50%;object-fit:cover">
           <div><b id="appearanceNamePreview" style="font-size:16px">Veryumauth</b><span style="margin-left:6px;border-radius:4px;background:#5865f2;color:#fff;padding:2px 5px;font-size:10px">BOT</span><div style="color:#949ba4;font-size:12px;margin-top:3px">Perfil del miembro</div></div>
         </div>
@@ -5757,7 +5757,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     return `
 <div class="sc">
   <div class="sc-info">
-    <div class="sc-ic">K</div>
+    <div class="sc-ic">V</div>
     <div>
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
@@ -6137,7 +6137,7 @@ app.get("/admin/sources", isAdmin, (req, res) => {
             <div class="src-user-id">ID: ${escapeHtml(u.ownerId)} • ${u.scripts.length} script(s)</div>
           </div>
           <div class="src-user-badges">
-            ${isPremium(u.ownerId) ? '<span class="badge prem">K Premium</span>' : '<span class="badge free">Free</span>'}
+            ${isPremium(u.ownerId) ? '<span class="badge prem">V Premium</span>' : '<span class="badge free">Free</span>'}
           </div>
         </div>
         <div class="src-user-body">${scriptCards}</div>
