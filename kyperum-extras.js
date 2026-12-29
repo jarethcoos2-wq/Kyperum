@@ -178,7 +178,7 @@ module.exports = function createExtras(ctx) {
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kyperum 👑" })
+          .setFooter({ text: "Each key can be redeemed once • Veryumauth 👑" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});

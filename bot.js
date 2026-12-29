@@ -23,12 +23,12 @@ const axios = require("axios");
 const crypto = require("crypto");
 
 // ==================== SINGLE BOT CONFIG ====================
-// Kyperum intentionally runs one Discord bot instance only.
+// Veryumauth intentionally runs one Discord bot instance only.
 const BOTS = [];
 if (process.env.BOT_TOKEN || process.env.BOT_TOKEN_1) {
   BOTS.push({
     id: "1",
-    name: "Kyperum Bot",
+    name: "Veryumauth Bot",
     token: process.env.BOT_TOKEN || process.env.BOT_TOKEN_1,
     clientId: process.env.DISCORD_CLIENT_ID || process.env.DISCORD_CLIENT_ID_1 || "1545625902585487370"
   });
@@ -289,7 +289,7 @@ function premiumRequiredReply(commandName, extraNote) {
   const embed = new EmbedBuilder()
     .setTitle("⚡ Ultra Premium Feature")
     .setDescription(
-      `The command \`/${commandName}\` is only available for **Kyperum Ultra Premium** users.\n\n` +
+      `The command \`/${commandName}\` is only available for **Veryumauth Ultra Premium** users.\n\n` +
       `**Why upgrade to Ultra?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
@@ -307,7 +307,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
     )
     .setColor(0xFFD700)
-    .setFooter({ text: "Kyperum 👑" });
+    .setFooter({ text: "Veryumauth 👑" });
 
   if (extraNote) embed.addFields({ name: "ℹ️ Note", value: extraNote });
 
@@ -492,10 +492,10 @@ function describeAxiosError(err) {
 function cookieGameFailureMessage(err) {
   const code = String(err?.code ?? err?.rawError?.code ?? err?.status ?? "");
   if (code === "50013") {
-    return "❌ Discord rechazó el envío (50013: Missing Permissions). Revisa los permisos del bot Kyperum en este canal; los permisos de quien ejecuta el comando son independientes.";
+    return "❌ Discord rechazó el envío (50013: Missing Permissions). Revisa los permisos del bot Veryumauth en este canal; los permisos de quien ejecuta el comando son independientes.";
   }
   if (code === "50001") {
-    return "❌ Discord denegó el acceso al canal (50001: Missing Access). Comprueba que Kyperum vea este canal y que no sea un hilo privado al que el bot no pertenece.";
+    return "❌ Discord denegó el acceso al canal (50001: Missing Access). Comprueba que Veryumauth vea este canal y que no sea un hilo privado al que el bot no pertenece.";
   }
   const detail = String(err?.message || err?.name || "Error desconocido").replace(/\s+/g, " ").slice(0, 180);
   return `❌ No se pudo crear el Cookie Game. Error${code ? ` ${code}` : ""}: ${detail}.`;
@@ -803,7 +803,7 @@ const createExtras = function createExtras(ctx) {
       if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
         // Only the admin user id from server.js (OWNER_ID)
         if (String(interaction.user.id) !== String(OWNER_ID)) {
-          await interaction.reply({ content: "❌ This command is restricted to the Kyperum admin only.", ephemeral: true }).catch(() => {});
+          await interaction.reply({ content: "❌ This command is restricted to the Veryumauth admin only.", ephemeral: true }).catch(() => {});
           return true;
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -841,7 +841,7 @@ const createExtras = function createExtras(ctx) {
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • Kyperum" })
+          .setFooter({ text: "Each key can be redeemed once • Veryumauth" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1139,7 +1139,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("deletescript")
-    .setDescription("Delete your script from Kyperum"),
+    .setDescription("Delete your script from Veryumauth"),
 
   new SlashCommandBuilder()
     .setName("resethwid")
@@ -1221,7 +1221,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("logs")
-    .setDescription("Create #kyperum-registro for script execution logs"),
+    .setDescription("Create #veryumauth-registro for script execution logs"),
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
@@ -1267,7 +1267,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     .setTitle(title)
     .setDescription(description)
     .setColor(0x2ECC71)
-    .setFooter({ text: `Kyperum 👑 • ${scriptName}` })
+    .setFooter({ text: `Veryumauth 👑 • ${scriptName}` })
     .setTimestamp();
   const panelColorOwnerId = String(appearance.panelColorOwnerId || "");
   const panelColor = Number(appearance.panelColor);
@@ -1289,7 +1289,7 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
 }
 
 async function restrictedAccessReply(interaction, ownerId, expired = false) {
-  const panelTitle = interaction.message?.embeds?.[0]?.title || interaction.guild?.name || "Kyperum Panel";
+  const panelTitle = interaction.message?.embeds?.[0]?.title || interaction.guild?.name || "Veryumauth Panel";
   const title = `Restricted access · ${panelTitle}`.slice(0, 256);
   const description = [
     expired ? "🔑 **Your key has expired.** Redeem a valid key below." : "🔑 **You have a key?** Redeem it using the button below.",
@@ -1300,7 +1300,7 @@ async function restrictedAccessReply(interaction, ownerId, expired = false) {
     .setTitle(title)
     .setDescription(description)
     .setColor(0xE74C3C)
-    .setFooter({ text: "Kyperum • Restricted access" });
+    .setFooter({ text: "Veryumauth • Restricted access" });
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId("redeem_key")
@@ -1387,12 +1387,12 @@ function buildDropKeyScriptPicker(scripts, page, durationMs) {
 }
 
 async function getOrCreateLogChannel(guild) {
-  const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === "kyperum-registro");
+  const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && ["veryumauth-registro", "kyperum-registro"].includes(c.name));
   if (existing) return existing;
   return guild.channels.create({
-    name: "kyperum-registro",
+    name: "veryumauth-registro",
     type: ChannelType.GuildText,
-    reason: "Kyperum execution log channel"
+    reason: "Veryumauth execution log channel"
   });
 }
 
@@ -1484,7 +1484,7 @@ async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) 
     .setTitle("🍪 Cookie Game")
     .setDescription(`**(10-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`)
     .setColor(0x2ECC71)
-    .setFooter({ text: `Kyperum • ${script.name}` });
+    .setFooter({ text: `Veryumauth • ${script.name}` });
   const message = await channel.send({ embeds: [embed] });
   const game = { messageId: message.id, channelId: channel.id, panelChannelId: String(panelInfo.channelId), scriptId: String(script.id), scriptName: script.name, ownerId: String(ownerId), durationMs: durationMs || null, ready: false, claiming: false, winner: null };
   cookieGames.set(message.id, game);
@@ -1494,13 +1494,13 @@ async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) 
     remaining -= 1;
     if (!cookieGames.has(message.id)) return clearInterval(timer);
     if (remaining > 0) {
-      const countdownEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
+      const countdownEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**(${remaining}-0) una cuenta regresiva**\n**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Veryumauth • ${script.name}` });
       await message.edit({ embeds: [countdownEmbed] }).catch(() => {});
       return;
     }
     clearInterval(timer);
     game.ready = true;
-    const readyEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Kyperum • ${script.name}` });
+    const readyEmbed = new EmbedBuilder().setTitle("🍪 Cookie Game").setDescription(`**Click the cookie first for win (${script.name})**`).setColor(0x2ECC71).setFooter({ text: `Veryumauth • ${script.name}` });
     await message.edit({
       embeds: [readyEmbed],
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cookiegame:${message.id}`).setLabel("🍪").setEmoji("🍪").setStyle(ButtonStyle.Success))]
@@ -2218,7 +2218,7 @@ async function handleInteraction(interaction) {
           }).catch(() => {});
         } catch (err) {
           console.error(`❌ logs_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to create or configure #kyperum-registro." }).catch(() => {});
+          return interaction.editReply({ content: "❌ Failed to create or configure #veryumauth-registro." }).catch(() => {});
         }
       }
 
@@ -2266,7 +2266,7 @@ async function handleInteraction(interaction) {
 
       if (commandName === "logmessage") {
         if (String(interaction.user.id) !== String(OWNER_ID)) {
-          return interaction.reply({ content: "❌ Este comando solo puede usarlo el owner de Kyperum.", ephemeral: true }).catch(() => {});
+          return interaction.reply({ content: "❌ Este comando solo puede usarlo el owner de Veryumauth.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         const message = String(interaction.options.getString("message") || "").trim();
@@ -2344,7 +2344,7 @@ async function handleInteraction(interaction) {
 
             const embed = new EmbedBuilder()
               .setTitle("👑 Premium Granted")
-              .setDescription(`<@${targetUser.id}> has been granted **Kyperum Premium**!`)
+              .setDescription(`<@${targetUser.id}> has been granted **Veryumauth Premium**!`)
               .setColor(0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
@@ -2353,7 +2353,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
                 { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
               )
-              .setFooter({ text: "Kyperum 👑" })
+              .setFooter({ text: "Veryumauth 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -2451,7 +2451,7 @@ async function handleInteraction(interaction) {
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
               )
-              .setFooter({ text: "Kyperum 👑" })
+              .setFooter({ text: "Veryumauth 👑" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -2469,7 +2469,7 @@ async function handleInteraction(interaction) {
         const statusText = premium ? "✅ **You are Premium!**" : "🆓 You are currently on the Free plan.";
 
         const embed = new EmbedBuilder()
-          .setTitle("👑 Kyperum Premium")
+          .setTitle("👑 Veryumauth Premium")
           .setDescription(
             `${statusText}\n\n` +
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
@@ -2490,7 +2490,7 @@ async function handleInteraction(interaction) {
             `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
           )
           .setColor(0xFFD700)
-          .setFooter({ text: "Kyperum 👑" })
+          .setFooter({ text: "Veryumauth 👑" })
           .setTimestamp();
 
         const row = new ActionRowBuilder().addComponents(
@@ -2750,12 +2750,12 @@ async function handleInteraction(interaction) {
             .setCustomId("logs_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
-            content: "Select the script whose execution logs should go to #kyperum-registro:",
+            content: "Select the script whose execution logs should go to #veryumauth-registro:",
             components: [new ActionRowBuilder().addComponents(select)]
           }).catch(() => {});
         } catch (err) {
           console.error(`❌ logs failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to create or configure #kyperum-registro." }).catch(() => {});
+          return interaction.editReply({ content: "❌ Failed to create or configure #veryumauth-registro." }).catch(() => {});
         }
       }
 
@@ -3126,7 +3126,7 @@ async function handleInteraction(interaction) {
               { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
               { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
             )
-            .setFooter({ text: "Kyperum 👑" })
+            .setFooter({ text: "Veryumauth 👑" })
             .setTimestamp();
 
           return interaction.editReply({ embeds: [embed] }).catch(() => {});

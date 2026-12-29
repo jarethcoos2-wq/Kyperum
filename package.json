@@ -1,7 +1,7 @@
 {
-  "name": "kyperum",
+  "name": "veryumauth",
   "version": "2.1.0",
-  "description": "Kyperum - Lua protection system with multi Discord bot support",
+  "description": "Veryumauth - Lua protection system with Discord bot support",
   "main": "server.js",
   "scripts": {
     "start": "node server.js & node bot.js",
