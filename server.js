@@ -3435,6 +3435,7 @@ app.get("/api/scripts/internal", requireInternalSecret, (req, res) => {
     filtered.map((s) => ({
       id: s.id, name: s.name, enabled: s.enabled, accessMode: getScriptAccessMode(s),
       ownerId: s.ownerId, ownerUsername: s.ownerUsername, guildId: s.guildId,
+      hwidResetNever: s.hwidResetNever === true,
     }))
   );
 });
@@ -3446,6 +3447,7 @@ app.get("/api/scripts/internal/:id", requireInternalSecret, (req, res) => {
   res.json({
     id: script.id, name: script.name, enabled: script.enabled, accessMode: getScriptAccessMode(script),
     ownerId: script.ownerId, ownerUsername: script.ownerUsername, guildId: script.guildId,
+    hwidResetNever: script.hwidResetNever === true,
   });
 });
 
@@ -3633,6 +3635,23 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   const obfMode = normalizeScriptObfMode(req.body.obfMode || req.body.obfuscator);
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
   if (webhookUrl === null) return res.status(400).json({ error: "Enter a valid Discord webhook URL, or leave it blank." });
+  let hwidResetNever = false;
+  let hwidResetCooldownMs = null;
+  if (req.body.hwidReset !== undefined) {
+    const resetValue = String(req.body.hwidReset).trim().toLowerCase();
+    if (resetValue === "never") {
+      hwidResetNever = true;
+    } else {
+      const match = resetValue.match(/^(\d+)\s*(mo|m|h|d|y)$/);
+      if (!match) return res.status(400).json({ error: "Choose Never or a valid Reset HWID duration (for example 1h or 1d)." });
+      const amount = Number(match[1]);
+      const multiplier = { m: 60000, h: 3600000, d: 86400000, mo: 30 * 86400000, y: 365 * 86400000 }[match[2]];
+      hwidResetCooldownMs = amount * multiplier;
+      if (!Number.isSafeInteger(hwidResetCooldownMs) || hwidResetCooldownMs < 60000 || Date.now() + hwidResetCooldownMs > 8640000000000000) {
+        return res.status(400).json({ error: "Reset HWID duration must be at least 1 minute and fit within a valid date." });
+      }
+    }
+  }
 
   const userId = String(req.session.user.id);
   const db = readDB();
@@ -3670,6 +3689,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
     obfuscated: true,
     ownerId: userId, ownerUsername: req.session.user.username,
     guildId: guildId || null, createdAt: new Date().toISOString(),
+    hwidResetNever, hwidResetCooldownMs,
     updatedAt: new Date().toISOString(),
   };
 
@@ -4055,11 +4075,14 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
 // ==================== HWID COOLDOWN API ====================
 
 app.get("/api/cooldown/:scriptId", requireInternalSecret, (req, res) => {
+  const script = readDB().find((item) => String(item.id) === String(req.params.scriptId));
+  if (script?.hwidResetNever === true) return res.json({ disabled: true, cooldownMs: null, default: false });
   const cooldowns = readCooldowns();
   const entry = cooldowns[req.params.scriptId] || {};
+  const cooldownMs = entry.cooldownMs || script?.hwidResetCooldownMs || 24 * 60 * 60 * 1000;
   res.json({
-    cooldownMs: entry.cooldownMs || 24 * 60 * 60 * 1000,
-    default: !entry.cooldownMs,
+    cooldownMs,
+    default: !entry.cooldownMs && !script?.hwidResetCooldownMs,
   });
 });
 
@@ -4068,6 +4091,7 @@ app.post("/api/cooldown/set", requireInternalSecret, (req, res) => {
   if (!scriptId || !userId) return res.status(400).json({ error: "scriptId and userId required" });
   const script = readDB().find((item) => String(item.id) === String(scriptId));
   if (!script) return res.status(404).json({ error: "Script not found" });
+  if (script.hwidResetNever === true) return res.status(409).json({ error: "HWID resets are disabled for this script." });
   if (String(script.ownerId) !== String(userId)) return res.status(403).json({ error: "Only the script creator can set this cooldown" });
   if (!isPremium(userId)) return res.status(403).json({ error: "Premium required", premium: false });
   if (typeof cooldownMs !== "number" || cooldownMs < 60 * 1000) {
@@ -4086,10 +4110,14 @@ app.post("/api/cooldown/set", requireInternalSecret, (req, res) => {
 app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
   const { userId, scriptId } = req.body;
   if (!userId || !scriptId) return res.status(400).json({ error: "userId and scriptId required" });
+  const script = readDB().find((item) => String(item.id) === String(scriptId));
+  if (script?.hwidResetNever === true) {
+    return res.json({ success: false, disabled: true, reason: "The script creator has disabled HWID resets." });
+  }
 
   const cooldowns = readCooldowns();
   const entry = cooldowns[scriptId] || {};
-  const cooldownMs = entry.cooldownMs || 24 * 60 * 60 * 1000;
+  const cooldownMs = entry.cooldownMs || script?.hwidResetCooldownMs || 24 * 60 * 60 * 1000;
 
   const keys = readKeys();
   const matchingKeys = keys.filter(k => String(k.userId) === String(userId) && String(k.scriptId) === String(scriptId));
@@ -5823,6 +5851,20 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
+    <label class="l" for="scriptHwidReset">Reset HWID</label>
+    <select id="scriptHwidReset" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
+      <option value="never">Never — players cannot reset HWID</option>
+      <option value="1m">1m (1 minute)</option>
+      <option value="1h">1h (1 hour)</option>
+      <option value="6h">6h (6 hours)</option>
+      <option value="12h">12h (12 hours)</option>
+      <option value="1d" selected>1d (1 day)</option>
+      <option value="7d">7d (7 days)</option>
+      <option value="30d">30d (30 days)</option>
+      <option value="1mo">1mo (1 month)</option>
+      <option value="1y">1y (1 year)</option>
+    </select>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Never removes Reset HWID from this script’s function panel and blocks self-service resets. Otherwise, the chosen duration is the cooldown.</p>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
@@ -5955,12 +5997,13 @@ async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
   var obfMode=$('scriptObfMode').value;
+  var hwidReset=$('scriptHwidReset').value;
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,hwidReset:hwidReset,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();

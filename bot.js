@@ -1254,7 +1254,7 @@ function attachClientHandlers(client, botConfig) {
 }
 
 // ==================== PANEL EMBED ====================
-async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId) {
+async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId, neverResetHwid = false) {
   const appearance = readConfig()[String(guildId)]?.appearance || {};
   const embed = new EmbedBuilder()
     .setTitle(title)
@@ -1269,10 +1269,13 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
   );
-  const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary),
+  const row2Buttons = [
+    new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary)
+  ];
+  if (!neverResetHwid) row2Buttons.push(
     new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
   );
+  const row2 = new ActionRowBuilder().addComponents(...row2Buttons);
   const row3 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
   );
@@ -2130,7 +2133,7 @@ async function handleInteraction(interaction) {
           }
           if (!selectedScript) return interaction.editReply({ content: "❌ Script not found or not yours!" }).catch(() => {});
 
-          await sendPanelEmbed(interaction.channel, title, description, scriptId, selectedScript.name, interaction.user.id, interaction.guildId);
+          await sendPanelEmbed(interaction.channel, title, description, scriptId, selectedScript.name, interaction.user.id, interaction.guildId, selectedScript.hwidResetNever === true);
           const used1 = limitInfo.replacing ? limitInfo.count : Math.min(limitInfo.count + 1, limitInfo.max);
           return interaction.editReply({
             content: `✅ Panel ${limitInfo.replacing ? "updated" : "created"} with script: **${selectedScript.name}**!\nPanel usage: **${used1}/${limitInfo.max}**`
@@ -2618,7 +2621,7 @@ async function handleInteraction(interaction) {
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
           if (myScripts.length === 1) {
-            await sendPanelEmbed(interaction.channel, title, description, myScripts[0].id, myScripts[0].name, interaction.user.id, interaction.guildId);
+            await sendPanelEmbed(interaction.channel, title, description, myScripts[0].id, myScripts[0].name, interaction.user.id, interaction.guildId, myScripts[0].hwidResetNever === true);
             const used0 = limitInfo.replacing ? limitInfo.count : Math.min(limitInfo.count + 1, limitInfo.max);
             return interaction.editReply({
               content: `✅ Panel ${limitInfo.replacing ? "updated" : "created"} with script: **${myScripts[0].name}**!\nPanel usage: **${used0}/${limitInfo.max}**`
