@@ -13,7 +13,7 @@ const axios = require("axios");
 const { Pool } = require("pg");
 const { countries: COUNTRY_METADATA, languages: LANGUAGE_METADATA } = require("countries-list");
 const { MAX_ARCHIVE_BYTES, obfuscateLuaProjectArchive, readLuaProjectArchive } = require("./obf-archive");
-const { MERCURY_MAX_SOURCE_BYTES, MercuryApiError, obfuscateWithMercury } = require("./mercury");
+const { MERCURY_MAX_SOURCE_BYTES, MercuryApiError, normalizeMercuryPreset, obfuscateWithMercury } = require("./mercury");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -363,6 +363,7 @@ const STORE_DEFAULTS = {
 
 const memoryStore = {};
 const scriptSourceCache = new Map();
+const scriptOriginalSourceCache = new Map();
 let databaseReady = false;
 let dbWriteQueue = Promise.resolve();
 
@@ -569,9 +570,12 @@ async function initPostgres() {
       CREATE TABLE IF NOT EXISTS script_sources (
         script_id TEXT PRIMARY KEY,
         protected_source TEXT NOT NULL,
+        original_source TEXT,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+
+    await client.query(`ALTER TABLE script_sources ADD COLUMN IF NOT EXISTS original_source TEXT`);
 
     // Persistent Discord users: login/account data lives in PostgreSQL.
     await client.query(`
@@ -660,9 +664,11 @@ async function initPostgres() {
       }
     }
 
-    const sourceRows = await client.query("SELECT script_id, protected_source FROM script_sources");
+    const sourceRows = await client.query("SELECT script_id, protected_source, original_source FROM script_sources");
     for (const row of sourceRows.rows) {
-      scriptSourceCache.set(String(row.script_id), row.protected_source);
+      const id = String(row.script_id);
+      scriptSourceCache.set(id, row.protected_source);
+      if (row.original_source != null) scriptOriginalSourceCache.set(id, unprotectSource(row.original_source, `${id}:editor`));
     }
 
     // Migrate old protected Lua files into PostgreSQL once.
@@ -675,10 +681,10 @@ async function initPostgres() {
       if (!fs.existsSync(filepath)) continue;
       const protectedSource = fs.readFileSync(filepath, "utf8");
       await client.query(
-        `INSERT INTO script_sources (script_id, protected_source, updated_at)
-         VALUES ($1, $2, NOW())
-         ON CONFLICT (script_id) DO UPDATE SET protected_source = EXCLUDED.protected_source, updated_at = NOW()`,
-        [id, protectedSource]
+        `INSERT INTO script_sources (script_id, protected_source, original_source, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (script_id) DO UPDATE SET protected_source = EXCLUDED.protected_source, original_source = EXCLUDED.original_source, updated_at = NOW()`,
+        [id, protectedSource, null]
       );
       scriptSourceCache.set(id, protectedSource);
       scriptsChanged = true;
@@ -734,16 +740,17 @@ function startServiceUptimeTracking() {
   void beat();
 }
 
-async function saveScriptSource(scriptId, protectedSource) {
+async function saveScriptSource(scriptId, protectedSource, originalSource = null) {
   const id = String(scriptId);
   scriptSourceCache.set(id, protectedSource);
+  if (originalSource != null) scriptOriginalSourceCache.set(id, String(originalSource));
   try {
     await pool.query(
-      `INSERT INTO script_sources (script_id, protected_source, updated_at)
-       VALUES ($1, $2, NOW())
+      `INSERT INTO script_sources (script_id, protected_source, original_source, updated_at)
+       VALUES ($1, $2, $3, NOW())
        ON CONFLICT (script_id)
-       DO UPDATE SET protected_source = EXCLUDED.protected_source, updated_at = NOW()`,
-      [id, protectedSource]
+       DO UPDATE SET protected_source = EXCLUDED.protected_source, original_source = EXCLUDED.original_source, updated_at = NOW()`,
+      [id, protectedSource, originalSource == null ? null : protectSource(originalSource, `${id}:editor`)]
     );
   } catch (e) {
     console.error("❌ PostgreSQL script source write failed:", e.message);
@@ -753,6 +760,7 @@ async function saveScriptSource(scriptId, protectedSource) {
 async function deleteScriptSource(scriptId) {
   const id = String(scriptId);
   scriptSourceCache.delete(id);
+  scriptOriginalSourceCache.delete(id);
   try {
     await pool.query("DELETE FROM script_sources WHERE script_id = $1", [id]);
   } catch (e) {
@@ -810,6 +818,26 @@ function readScriptSource(script) {
 
   // PostgreSQL is the source of truth. Local Lua files are only migration input at startup.
   return null;
+}
+
+function readEditableScriptSource(script) {
+  const id = String(script?.id || "");
+  if (scriptOriginalSourceCache.has(id)) return scriptOriginalSourceCache.get(id);
+  return readScriptSource(script);
+}
+
+function scriptMercuryPreset(mode) {
+  const value = String(mode || "").toLowerCase().trim();
+  return value.startsWith("mercury-") ? value.slice("mercury-".length) : null;
+}
+
+async function prepareScriptPayload(source, mode) {
+  const preset = scriptMercuryPreset(mode);
+  if (!preset) return String(source);
+  return obfuscateWithMercury(source, normalizeMercuryPreset(preset), {
+    apiKey: process.env.MERCURY_API_KEY,
+    apiUrl: process.env.MERCURY_API_URL,
+  });
 }
 
 function getScriptAccessMode(script, botConfig = readBotConfig()) {
@@ -1263,10 +1291,15 @@ function normalizeObfMode(mode) {
   return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "kyperum";
 }
 const SCRIPT_OBF_LABELS = {
-  none: "Nuevo ofuscador pendiente",
+  none: "Kyperum KM1 (compatibilidad)",
+  "mercury-minimum": "Mercury · Minimum",
+  "mercury-standard": "Mercury · Standard",
+  "mercury-maximum": "Mercury · Maximum",
 };
+const SCRIPT_OBF_MODES = new Set(Object.keys(SCRIPT_OBF_LABELS));
 function normalizeScriptObfMode(mode) {
-  return "none";
+  const value = String(mode || "none").toLowerCase().trim();
+  return SCRIPT_OBF_MODES.has(value) ? value : "none";
 }
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
@@ -3484,7 +3517,7 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
   const script = db.find((s) => s.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
-  let source = readScriptSource(script);
+  let source = readEditableScriptSource(script);
   if (source == null) return res.status(404).json({ error: "Source file missing" });
   res.json({
     id: script.id,
@@ -3519,7 +3552,7 @@ app.get("/api/scripts/:id/source/admin", (req, res) => {
   const db = readDB();
   const script = db.find((s) => s.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
-  const source = readScriptSource(script);
+  const source = readEditableScriptSource(script);
   if (source == null) return res.status(404).json({ error: "Source file missing" });
   res.json({
     id: script.id,
@@ -3552,7 +3585,7 @@ app.get("/api/scripts/:id/source/admin/download", (req, res) => {
   const db = readDB();
   const script = db.find((s) => s.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
-  const source = readScriptSource(script);
+  const source = readEditableScriptSource(script);
   if (source == null) return res.status(404).json({ error: "Source file missing" });
   const safeName = String(script.name || script.id).replace(/[^a-zA-Z0-9._-]+/g, "_") + ".lua";
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -3589,8 +3622,15 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
 
   const id = generateId();
   const filename = `${id}.lua`;
-  // KM1 protects the source at rest; delivery uses the compact encrypted loader.
-  const protectedPayload = protectSource(source, id);
+  let executionSource;
+  try {
+    executionSource = await prepareScriptPayload(source, obfMode);
+  } catch (error) {
+    if (error instanceof MercuryApiError) return res.status(error.status || 502).json({ error: error.message });
+    console.error("Mercury preparation failed:", error);
+    return res.status(502).json({ error: "Could not prepare the selected obfuscation." });
+  }
+  const protectedPayload = protectSource(executionSource, id);
 
   const script = {
     id, name: name.trim().slice(0, 100), filename, enabled: true,
@@ -3605,7 +3645,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
 
   db.push(script);
   writeDB(db);
-  await saveScriptSource(id, protectedPayload);
+  await saveScriptSource(id, protectedPayload, source);
   if (webhookUrl) {
     const config = readBotConfig();
     config.webhooks = { ...(config.webhooks || {}), [id]: webhookUrl };
@@ -3666,8 +3706,16 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     if (source.length > MAX_SOURCE_CHARS) {
       return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
     }
-    const protectedPayload = protectSource(source, script.id);
-    await saveScriptSource(script.id, protectedPayload);
+    let executionSource;
+    try {
+      executionSource = await prepareScriptPayload(source, script.obfMode);
+    } catch (error) {
+      if (error instanceof MercuryApiError) return res.status(error.status || 502).json({ error: error.message });
+      console.error("Mercury preparation failed:", error);
+      return res.status(502).json({ error: "Could not prepare the selected obfuscation." });
+    }
+    const protectedPayload = protectSource(executionSource, script.id);
+    await saveScriptSource(script.id, protectedPayload, source);
     script.protected = true;
   }
 
@@ -5709,6 +5757,14 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <div class="auth-code"><div class="auth-gutter" id="scriptSourceGutter">1</div><pre class="auth-highlight" id="scriptSourceHighlight"></pre><textarea id="scriptSource" spellcheck="false" wrap="off" placeholder="Or paste your Lua source here"></textarea></div>
       <div class="auth-diagnostic" id="scriptSourceDiagnostic">Local structural check ready. Official Luau validation requires the server compiler.</div>
     </div>
+    <label class="l" for="scriptObfMode">Obfuscator</label>
+    <select id="scriptObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
+      <option value="none" selected>Kyperum KM1 — compatibility</option>
+      <option value="mercury-minimum">Mercury — Minimum</option>
+      <option value="mercury-standard">Mercury — Standard</option>
+      <option value="mercury-maximum">Mercury — Maximum</option>
+    </select>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Mercury procesa un único Lua/Luau de hasta 1 MB y lo prepara antes de cifrarlo para el loader. Requiere configurar MERCURY_API_KEY en el servidor.</p>
     <label class="l" for="scriptAccessMode">Access mode</label>
     <select id="scriptAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
       <option value="private" selected>Private — key required</option>
@@ -5718,7 +5774,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <p style="color:var(--mute);font-size:12px;margin:12px 0">El nuevo sistema de protección se añadirá próximamente. Tus scripts existentes conservan su configuración actual.</p>
+    <p style="color:var(--mute);font-size:12px;margin:12px 0">Elige Mercury para enviar el source a la API oficial y almacenar el resultado preparado para el loader. Tus scripts existentes mantienen el modo compatible.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -5757,6 +5813,14 @@ app.get("/dashboard", requireAuth, (req, res) => {
         <div class="auth-ai-response" id="authAiResponse" aria-live="polite">AI response will appear here.</div>
       </div>
     </div>
+    <label class="l" for="editObfMode">Obfuscator</label>
+    <select id="editObfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
+      <option value="none">Kyperum KM1 — compatibility</option>
+      <option value="mercury-minimum">Mercury — Minimum</option>
+      <option value="mercury-standard">Mercury — Standard</option>
+      <option value="mercury-maximum">Mercury — Maximum</option>
+    </select>
+    <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Si cambias el modo a Mercury, el source original se conserva para futuras ediciones y el payload ejecutable se regenera.</p>
     <label class="l" for="editAccessMode">Access mode</label>
     <select id="editAccessMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:6px">
       <option value="private">Private — key required</option>
@@ -5839,12 +5903,13 @@ document.addEventListener('click',function(e){
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
+  var obfMode=$('scriptObfMode').value;
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -5873,7 +5938,7 @@ async function openEdit(id){
     if(requestToken!==editLoadToken||String(editingId)!==targetId)return;
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
-    $('editAccessMode').value=d.accessMode||'private';
+    $('editAccessMode').value=d.accessMode||'private';$('editObfMode').value=d.obfMode||'none';
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -5889,7 +5954,8 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var obfMode=$('editObfMode').value;
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
