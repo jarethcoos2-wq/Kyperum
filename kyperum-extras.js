@@ -23,7 +23,7 @@ module.exports = function createExtras(ctx) {
       .setDescription("[OWNER ONLY] Create Premium key(s) that users redeem on the website")
       .addStringOption(o =>
         o.setName("duration")
-          .setDescription("Premium duration, e.g. 7d, 30d, 12h, 1y, lifetime")
+          .setDescription("Duration: 1m (minutes), 1h (hours), 1d (days), 1mo (months), 1y (years), lifetime")
           .setRequired(true))
       .addIntegerOption(o =>
         o.setName("amount")
@@ -36,18 +36,9 @@ module.exports = function createExtras(ctx) {
   // ==================== HELPERS ====================
   // Returns { ms: number|null, label } or null if invalid. ms=null means lifetime.
   function parsePremiumDuration(input) {
-    const s = String(input).trim().toLowerCase();
+    const s = String(input ?? "").trim().toLowerCase();
     if (["lifetime", "forever", "perm", "permanent", "0"].includes(s)) {
       return { ms: null, label: "Lifetime" };
-    }
-    if (/^\d+$/.test(s)) {
-      const days = parseInt(s, 10);
-      return { ms: days * 86400000, label: formatDuration(days * 86400000) };
-    }
-    const y = s.match(/^(\d+)\s*y$/);
-    if (y) {
-      const years = parseInt(y[1], 10);
-      return { ms: years * 365 * 86400000, label: `${years} year(s)` };
     }
     const ms = parseDuration(s);
     if (!ms || ms < 60000) return null;
@@ -66,7 +57,7 @@ module.exports = function createExtras(ctx) {
   }
 
   // Core whitelist logic. Returns a message string.
-  async function doWhitelist(interaction, { targetType, targetId, days, scriptId }) {
+  async function doWhitelist(interaction, { targetType, targetId, durationMs, scriptId }) {
     const scriptInfo = await fetchScriptById(scriptId);
     if (!scriptInfo) return "❌ That script no longer exists.";
 
@@ -78,7 +69,7 @@ module.exports = function createExtras(ctx) {
     if (!allowed) return "❌ You can only whitelist for your own scripts.";
 
     const keys = readKeys();
-    const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+    const expiry = durationMs == null ? null : new Date(Date.now() + durationMs).toISOString();
     const cfg = readConfig()[interaction.guildId] || {};
     const buyerRoleId = cfg.buyerRoles?.[scriptId] || cfg.buyerRole || null;
     const hasActive = (uid) => keys.find(k =>
@@ -86,7 +77,7 @@ module.exports = function createExtras(ctx) {
       k.scriptId === scriptId &&
       !(k.expiry && new Date(k.expiry) < new Date())
     );
-    const durationText = days === 0 ? "lifetime" : `${days} day(s)`;
+    const durationText = durationMs == null ? "lifetime" : formatDuration(durationMs);
 
     if (targetType === "user") {
       if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
@@ -151,7 +142,7 @@ module.exports = function createExtras(ctx) {
         const parsed = parsePremiumDuration(interaction.options.getString("duration"));
         if (!parsed) {
           await interaction.editReply({
-            content: "❌ Invalid duration. Examples: `7d`, `30d`, `12h`, `1w`, `1y`, `lifetime`.\nA plain number is read as days."
+            content: "❌ Duración inválida. Usa `1m` (minutos), `1h` (horas), `1d` (días), `1mo` (meses), `1y` (años) o `lifetime`."
           }).catch(() => {});
           return true;
         }
@@ -195,14 +186,16 @@ module.exports = function createExtras(ctx) {
 
         const targetUser = interaction.options.getUser("user");
         const targetRole = interaction.options.getRole("role");
-        const days = interaction.options.getInteger("days");
+        const durationInput = String(interaction.options.getString("duration") || "").trim().toLowerCase();
+        const lifetime = ["0", "lifetime", "forever", "permanent"].includes(durationInput);
+        const durationMs = lifetime ? null : parseDuration(durationInput);
 
         if (!targetUser && !targetRole) {
           await interaction.editReply({ content: "❌ Select a user or role!" }).catch(() => {});
           return true;
         }
-        if (days < 0) {
-          await interaction.editReply({ content: "❌ Days must be 0 (lifetime) or more." }).catch(() => {});
+        if (!lifetime && (!durationMs || durationMs < 60000)) {
+          await interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo`, `1y` o `0` (permanente)." }).catch(() => {});
           return true;
         }
 
@@ -226,18 +219,18 @@ module.exports = function createExtras(ctx) {
         }
 
         if (candidates.length === 1) {
-          const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId: candidates[0].id });
+          const msg = await doWhitelist(interaction, { targetType, targetId, durationMs, scriptId: candidates[0].id });
           await interaction.editReply({ content: msg }).catch(() => {});
           return true;
         }
 
         const select = new StringSelectMenuBuilder()
-          .setCustomId(`whitelist_pick:${targetType}:${targetId}:${days}`)
+          .setCustomId(`whitelist_pick:${targetType}:${targetId}:${durationMs ?? 0}`)
           .setPlaceholder("Select a script...")
           .addOptions(scriptOptions(candidates));
 
         await interaction.editReply({
-          content: `Select the script to whitelist ${targetType === "user" ? `<@${targetId}>` : `<@&${targetId}>`} for (${days === 0 ? "lifetime" : days + " day(s)"}):`,
+          content: `Select the script to whitelist ${targetType === "user" ? `<@${targetId}>` : `<@&${targetId}>`} for (${durationMs == null ? "lifetime" : formatDuration(durationMs)}):`,
           components: [new ActionRowBuilder().addComponents(select)]
         }).catch(() => {});
         return true;
@@ -252,11 +245,11 @@ module.exports = function createExtras(ctx) {
           return true;
         }
 
-        const [, targetType, targetId, daysStr] = interaction.customId.split(":");
-        const days = parseInt(daysStr, 10);
+        const [, targetType, targetId, durationStr] = interaction.customId.split(":");
+        const durationMs = Number(durationStr) || null;
         const scriptId = interaction.values[0];
 
-        const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId });
+        const msg = await doWhitelist(interaction, { targetType, targetId, durationMs, scriptId });
         await interaction.editReply({ content: msg, components: [] }).catch(() => {});
         return true;
       }

@@ -323,12 +323,20 @@ function premiumRequiredReply(commandName, extraNote) {
 
 // ==================== DURATION HELPERS ====================
 function parseDuration(str) {
-  const m = String(str).trim().toLowerCase().match(/^(\d+)\s*(s|m|h|d|w)?$/);
+  const m = String(str ?? "").trim().toLowerCase().match(/^(\d+)\s*(mo|s|m|h|d|w|y)$/);
   if (!m) return null;
-  const n = parseInt(m[1]);
-  const unit = (m[2] || "m").toLowerCase();
-  const mult = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 }[unit];
-  return n * mult;
+  const amount = Number(m[1]);
+  const unit = m[2];
+  const mult = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000, mo: 30 * 86400000, y: 365 * 86400000 }[unit];
+  const durationMs = amount * mult;
+  return Number.isSafeInteger(durationMs) && durationMs > 0 ? durationMs : null;
+}
+function parseAccessDuration(str) {
+  const value = String(str ?? "").trim().toLowerCase();
+  if (["0", "lifetime", "forever", "perm", "permanent"].includes(value)) return { ms: null, label: "Lifetime" };
+  const ms = parseDuration(value);
+  if (!ms || ms < 60000 || Date.now() + ms > 8640000000000000) return null;
+  return { ms, label: formatDuration(ms) };
 }
 function formatDuration(ms) {
   if (ms >= 604800000) return `${(ms / 604800000).toFixed(2)} week(s)`;
@@ -636,7 +644,7 @@ const createExtras = function createExtras(ctx) {
           ))
       .addStringOption(o =>
         o.setName("duration")
-          .setDescription("Duration, e.g. 7d, 30d, 12h, 1y, lifetime")
+          .setDescription("Duration: 1m (minutes), 1h (hours), 1d (days), 1mo (months), 1y (years), lifetime")
           .setRequired(true))
       .addIntegerOption(o =>
         o.setName("amount")
@@ -652,28 +660,13 @@ const createExtras = function createExtras(ctx) {
   ];
 
   function parsePremiumDuration(input) {
-    const s = String(input).trim().toLowerCase();
-    if (["lifetime", "forever", "perm", "permanent", "0"].includes(s)) {
-      return { ms: null, label: "Lifetime" };
-    }
-    if (/^\d+$/.test(s)) {
-      const days = parseInt(s, 10);
-      return { ms: days * 86400000, label: formatDuration(days * 86400000) };
-    }
-    const y = s.match(/^(\d+)\s*y$/);
-    if (y) {
-      const years = parseInt(y[1], 10);
-      return { ms: years * 365 * 86400000, label: `${years} year(s)` };
-    }
-    const ms = parseDuration(s);
-    if (!ms || ms < 60000) return null;
-    return { ms, label: formatDuration(ms) };
+    return parseAccessDuration(input);
   }
 
   function parseWhitelistDuration(input) {
     const value = String(input ?? "").trim().toLowerCase();
-    if (value === "0") return { ms: null, label: "lifetime" };
-    const match = value.match(/^(\d+)\s*(m|h|d|mo|y)$/);
+    if (["0", "lifetime", "forever", "permanent"].includes(value)) return { ms: null, label: "lifetime" };
+    const match = value.match(/^(\d+)\s*(mo|m|h|d|y)$/);
     if (!match) return null;
     const amount = Number(match[1]);
     const unit = match[2];
@@ -812,7 +805,7 @@ const createExtras = function createExtras(ctx) {
         const parsed = parsePremiumDuration(interaction.options.getString("duration"));
         if (!parsed) {
           await interaction.editReply({
-            content: "❌ Invalid duration. Examples: `7d`, `30d`, `12h`, `1w`, `1y`, `lifetime`.\nA plain number is read as days."
+            content: "❌ Duración inválida. Usa `1m` (minutos), `1h` (horas), `1d` (días), `1mo` (meses), `1y` (años) o `lifetime`."
           }).catch(() => {});
           return true;
         }
@@ -1094,13 +1087,13 @@ const commands = [
   new SlashCommandBuilder()
     .setName("generate-key")
     .setDescription("Generate key")
-    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
+    .addStringOption(o => o.setName("duration").setDescription("Duration: 1m=min, 1h=hours, 1d=days, 1mo=months, 1y=years, 0=lifetime").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys").setRequired(false)),
 
   new SlashCommandBuilder()
     .setName("whitelist")
     .setDescription("Whitelist a user/role for one of your scripts")
-    .addStringOption(o => o.setName("duration").setDescription("Duration: 1m, 1h, 1d, 1mo, 1y or 0=lifetime").setRequired(true))
+    .addStringOption(o => o.setName("duration").setDescription("Duration: 1m=min, 1h=hours, 1d=days, 1mo=months, 1y=years, 0=lifetime").setRequired(true))
     .addUserOption(o => o.setName("user").setDescription("User").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role").setRequired(false)),
 
@@ -1151,7 +1144,7 @@ const commands = [
     .setDescription("[ULTRA PREMIUM] Set custom HWID reset cooldown for a script")
     .addStringOption(o =>
       o.setName("cooldown")
-        .setDescription("Cooldown duration (e.g. 30m, 1h, 6h, 1d, 3d)")
+        .setDescription("Duration: 30m=min, 1h=hours, 1d=days, 1mo=months, 1y=years")
         .setRequired(true)
     ),
 
@@ -1173,7 +1166,7 @@ const commands = [
         .setDescription("Grant Premium access to a user")
         .addUserOption(o => o.setName("user").setDescription("User to grant Premium").setRequired(true))
         .addStringOption(o => o.setName("duration")
-          .setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)")
+          .setDescription("Duration: 1m=min, 1h=hours, 1d=days, 1mo=months, 1y=years, lifetime")
           .setRequired(true))
     )
     .addSubcommand(sub =>
@@ -1206,7 +1199,7 @@ const commands = [
     .setDescription("Start Cookie Game by selecting one of your scripts")
     .addStringOption(o =>
       o.setName("duration")
-        .setDescription("Winner access: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
+        .setDescription("Access: 1m=min, 1h=hours, 1d=days, 1mo=months, 1y=years; 0=lifetime")
         .setRequired(false)
     ),
 
@@ -1215,7 +1208,7 @@ const commands = [
     .setDescription("Start a timed key drop for one of your scripts")
     .addStringOption(o =>
       o.setName("duration")
-        .setDescription("Access duration: 1m, 1h, 1d, 1mo, 1y (optional = permanent)")
+        .setDescription("Access: 1m=min, 1h=hours, 1d=days, 1mo=months, 1y=years; 0=lifetime")
         .setRequired(false)
     ),
 
@@ -1398,13 +1391,15 @@ async function getOrCreateLogChannel(guild) {
 
 function parseCookieDuration(input) {
   const raw = String(input || "").trim().toLowerCase();
-  if (!raw) return null;
+  if (!raw || ["0", "lifetime", "permanent", "forever"].includes(raw)) return null;
   const match = raw.match(/^(\d+)\s*(mo|m|h|d|y)$/);
   if (!match) return undefined;
   const value = Number(match[1]);
   if (!Number.isSafeInteger(value) || value < 1) return undefined;
   const unitMs = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000, mo: 30 * 24 * 60 * 60 * 1000, y: 365 * 24 * 60 * 60 * 1000 };
-  return value * unitMs[match[2]];
+  const durationMs = value * unitMs[match[2]];
+  if (!Number.isSafeInteger(durationMs) || Date.now() + durationMs > 8640000000000000) return undefined;
+  return durationMs;
 }
 
 function formatCookieDuration(durationMs) {
@@ -2226,7 +2221,7 @@ async function handleInteraction(interaction) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const parts = interaction.customId.split(":");
-          const days = parseInt(parts[1]);
+          const durationMs = Number(parts[1]) || null;
           const amount = parseInt(parts[2]);
           const adminId = parts[3];
           const scriptId = interaction.values[0];
@@ -2237,7 +2232,7 @@ async function handleInteraction(interaction) {
 
           const keys = readKeys();
           const generated = [];
-          const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+          const expiry = durationMs === null ? null : new Date(Date.now() + durationMs).toISOString();
 
           for (let i = 0; i < amount; i++) {
             const key = generateKey();
@@ -2300,28 +2295,10 @@ async function handleInteraction(interaction) {
         try {
           if (sub === "add") {
             const targetUser = interaction.options.getUser("user");
-            const durationInput = interaction.options.getString("duration").trim().toLowerCase();
-
-            let expiry = null;
-            let durationLabel = "Lifetime";
-
-            if (durationInput !== "lifetime" && durationInput !== "forever" && durationInput !== "0") {
-              const yearMatch = durationInput.match(/^(\d+)\s*y$/);
-              if (yearMatch) {
-                const years = parseInt(yearMatch[1]);
-                expiry = new Date(Date.now() + years * 365 * 86400000).toISOString();
-                durationLabel = `${years} year(s)`;
-              } else {
-                const ms = parseDuration(durationInput);
-                if (!ms) {
-                  return interaction.editReply({
-                    content: "❌ Invalid duration format. Use `7d`, `30d`, `1y`, `12h`, or `lifetime`.\n\nSupported units: `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `y` (years)."
-                  }).catch(() => {});
-                }
-                expiry = new Date(Date.now() + ms).toISOString();
-                durationLabel = formatDuration(ms);
-              }
-            }
+            const parsedDuration = parseAccessDuration(interaction.options.getString("duration"));
+            if (!parsedDuration) return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo`, `1y` o `lifetime`." }).catch(() => {});
+            const expiry = parsedDuration.ms === null ? null : new Date(Date.now() + parsedDuration.ms).toISOString();
+            const durationLabel = parsedDuration.label;
 
             const premium = readPremium();
             const isNew = !premium[String(targetUser.id)];
@@ -2964,7 +2941,9 @@ async function handleInteraction(interaction) {
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const days = interaction.options.getInteger("days");
+          const parsedDuration = parseAccessDuration(interaction.options.getString("duration"));
+          if (!parsedDuration) return interaction.editReply({ content: "❌ Duración inválida. Usa `1m`, `1h`, `1d`, `1mo`, `1y` o `0` (permanente)." }).catch(() => {});
+          const durationMs = parsedDuration.ms;
           const amount = interaction.options.getInteger("amount") || 1;
           if (amount > 50) return interaction.editReply({ content: "❌ Maximum 50 keys per generation." }).catch(() => {});
 
@@ -2975,7 +2954,7 @@ async function handleInteraction(interaction) {
             const scriptId = myScripts[0].id;
             const keys = readKeys();
             const generated = [];
-            const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+            const expiry = durationMs === null ? null : new Date(Date.now() + durationMs).toISOString();
             for (let i = 0; i < amount; i++) {
               const key = generateKey();
               keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
@@ -2988,7 +2967,7 @@ async function handleInteraction(interaction) {
           }
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`generate-key_select:${days}:${amount}:${interaction.user.id}`)
+            .setCustomId(`generate-key_select:${durationMs ?? 0}:${amount}:${interaction.user.id}`)
             .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
