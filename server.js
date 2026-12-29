@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const dns = require("dns").promises;
 const net = require("net");
 const os = require("os");
-const { execFile, execFileSync } = require("child_process");
+const { execFile } = require("child_process");
 const { promisify } = require("util");
 const execFileAsync = promisify(execFile);
 const session = require("express-session");
@@ -687,32 +687,6 @@ async function initPostgres() {
       console.log("✅ Existing script source files migrated to PostgreSQL.");
     }
 
-    // One-time-compatible migration: every previously saved script now uses
-    // Prometheus at delivery time, preserving its selected protection level.
-    // Source files remain encrypted at rest and are not rewritten or duplicated.
-    let obfModesMigrated = 0;
-    for (const script of scripts) {
-      const current = String(script.obfMode || "").toLowerCase().trim();
-      let level = "maximo";
-      if (current.endsWith("-minimo") || current === "prometheus-light" || current === "light" || current === "minimum") level = "minimo";
-      else if (current.endsWith("-estandar") || current === "prometheus-medium" || current === "medium" || current === "standard") level = "estandar";
-      else if (current.endsWith("-maximo") || current === "prometheus-maximum" || current === "maximum" || current === "max") level = "maximo";
-      const migratedMode = `prometheus-${level}`;
-      if (script.obfMode !== migratedMode) {
-        script.obfMode = migratedMode;
-        obfModesMigrated++;
-      }
-    }
-    if (obfModesMigrated > 0) {
-      await client.query(
-        `INSERT INTO app_store (key, value, updated_at) VALUES ('scripts', $1::jsonb, NOW())
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-        [JSON.stringify(scripts)]
-      );
-      memoryStore.scripts = scripts;
-      console.log(`✅ Migrated ${obfModesMigrated} saved scripts to Prometheus; protection levels preserved.`);
-    }
-
     databaseReady = true;
     console.log("✅ PostgreSQL connected and data store initialized.");
   } finally {
@@ -1246,7 +1220,7 @@ function scrambleBuffer(buf, key, seed) {
 /** Scramble only a slice, advancing LCG to the correct global offset (multi-instance safe). */
 
 // ==================== OBF MODES (menu /obf only) ====================
-// Deliver-path still uses obfuscateLua() only. These modes are for standalone tool.
+// These modes are for the standalone tool and are independent of script delivery.
 const OBF_MODES = {
   kyperum: {
     id: "kyperum",
@@ -1270,7 +1244,7 @@ const OBF_MODES = {
   },
 };
 
-const SELECTABLE_OBF_MODES = new Set(["prometheus", "kyperum", "luau51", "light", "strong"]);
+const SELECTABLE_OBF_MODES = new Set(["kyperum", "luau51", "light", "strong"]);
 const OBF_MODE_LABELS = {
   kyperum: "Kyperum Obf",
   luau51: "Luau / Lua 5.1",
@@ -1284,93 +1258,18 @@ const OBF_PROTECTION_LABELS = {
   strong: "Protección (Strong) · Reforzada",
 };
 function normalizeObfMode(mode) {
-  const candidate = String(mode || "prometheus").toLowerCase().trim();
-  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "prometheus";
+  const candidate = String(mode || "kyperum").toLowerCase().trim();
+  return SELECTABLE_OBF_MODES.has(candidate) ? candidate : "kyperum";
 }
-const SCRIPT_OBF_MODES = new Set(["prometheus-minimo", "prometheus-estandar", "prometheus-maximo"]);
 const SCRIPT_OBF_LABELS = {
-  "prometheus-minimo": "Prometheus · Light",
-  "prometheus-estandar": "Prometheus · Medium",
-  "prometheus-maximo": "Prometheus · Maximum",
+  none: "Nuevo ofuscador pendiente",
 };
 function normalizeScriptObfMode(mode) {
-  const c = String(mode || "").toLowerCase().trim();
-  if (SCRIPT_OBF_MODES.has(c)) return c;
-  if (c.endsWith("-minimo") || c === "prometheus-light" || c === "light" || c === "minimum" || c === "minimo") return "prometheus-minimo";
-  if (c.endsWith("-estandar") || c === "prometheus-medium" || c === "medium" || c === "standard") return "prometheus-estandar";
-  return "prometheus-maximo";
+  return "none";
 }
 function getScriptObfMode(script) {
   return normalizeScriptObfMode(script && script.obfMode);
 }
-function prometheusPresetFor(mode) {
-  const normalized = normalizeScriptObfMode(mode);
-  if (normalized === "prometheus-minimo") return "Weak";
-  // Maximum intentionally uses Prometheus Medium: the Strong preset has
-  // produced runtime-incompatible output in this deployment.
-  if (normalized === "prometheus-estandar" || normalized === "prometheus-maximo") return "Medium";
-  return "Medium";
-}
-
-const PROMETHEUS_ROOT = path.join(__dirname, "Prometheus");
-const PROMETHEUS_CLI = path.join(PROMETHEUS_ROOT, "cli.lua");
-const LUA_BIN_CANDIDATES = [process.env.PROMETHEUS_LUA_BIN, "lua5.1", "luajit", "lua"].filter(Boolean);
-let cachedLuaBinary = null;
-function findLuaBinary() {
-  if (cachedLuaBinary) return cachedLuaBinary;
-  for (const candidate of LUA_BIN_CANDIDATES) {
-    try {
-      execFileSync(candidate, ["-v"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: "ignore" });
-      cachedLuaBinary = candidate;
-      return candidate;
-    } catch {}
-  }
-  throw new Error("Lua runtime not found. Install Lua 5.1+ or set PROMETHEUS_LUA_BIN.");
-}
-
-async function obfuscateWithPrometheus(source, script, stage = "payload") {
-  const input = String(source || "");
-  if (!input.trim()) throw new Error(`Prometheus received empty ${stage} source`);
-  if (!fs.existsSync(PROMETHEUS_CLI)) throw new Error("Prometheus CLI is missing from ./Prometheus/cli.lua");
-
-  const lua = findLuaBinary();
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kyperum-prom-"));
-  const inputPath = path.join(tempDir, "input.lua");
-  const outputPath = path.join(tempDir, "output.lua");
-  const sourceBytes = Buffer.byteLength(input, "utf8");
-  const scriptId = String(script?.id || "standalone");
-  const preset = prometheusPresetFor(getScriptObfMode(script));
-  const seed = crypto.createHash("sha256")
-    .update(`prometheus:${scriptId}:${stage}:`)
-    .update(input, "utf8").digest().readUInt32BE(0) % 2147483646 + 1;
-  const timeout = Math.min(300_000, Math.max(60_000, 60_000 + Math.ceil(sourceBytes / (1024 * 1024)) * 10_000));
-
-  try {
-    fs.writeFileSync(inputPath, input, "utf8");
-    const args = [PROMETHEUS_CLI, "--preset", preset, "--seed", String(seed), "--LuaU", "--nocolors", inputPath, "--out", outputPath];
-    try {
-      await execFileAsync(lua, args, { cwd: PROMETHEUS_ROOT, env: process.env, timeout, maxBuffer: 24 * 1024 * 1024, windowsHide: true });
-    } catch (error) {
-      const stderr = Buffer.isBuffer(error.stderr) ? error.stderr.toString("utf8") : String(error.stderr || "");
-      const stdout = Buffer.isBuffer(error.stdout) ? error.stdout.toString("utf8") : String(error.stdout || "");
-      const details = [error.code ? `code=${error.code}` : "", error.signal ? `signal=${error.signal}` : "",
-        stderr.trim() ? `stderr=${stderr.trim().slice(0, 4000)}` : "",
-        stdout.trim() ? `stdout=${stdout.trim().slice(0, 1500)}` : ""].filter(Boolean).join(" | ");
-      throw new Error(`${error.message}${details ? ` | ${details}` : ""}`);
-    }
-    const protectedSource = fs.readFileSync(outputPath, "utf8");
-    if (!protectedSource.trim()) throw new Error("Prometheus returned empty output");
-    if (protectedSource === input) throw new Error("Prometheus returned the source unchanged");
-    console.log(`[obf] Prometheus OK: script=${scriptId} stage=${stage} preset=${preset} input=${sourceBytes} output=${Buffer.byteLength(protectedSource, "utf8")}`);
-    return protectedSource;
-  } catch (error) {
-    console.error(`[obf] Prometheus FAILED: script=${scriptId} stage=${stage} preset=${preset}:`, error.message);
-    throw new Error(`Prometheus failed at ${stage}: ${error.message}`);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-}
-
 function createObfRandomBytes(seedBuf) {
   if (!seedBuf) return (size) => crypto.randomBytes(size);
   const seed = Buffer.isBuffer(seedBuf) ? seedBuf : Buffer.from(String(seedBuf));
@@ -1628,15 +1527,15 @@ ${v.r}()
 }
 
 function obfuscateByMode(source, mode, seedBuf) {
-  const m = String(mode || "prometheus").toLowerCase().trim();
-  if (m === "prometheus" || m === "prometheus-standard" || m === "prometheus_estandar" || m === "estandar" || m === "standard") {
-    // Prometheus estándar: VM + cifrado, sin strings legibles.
+  const m = String(mode || "kyperum").toLowerCase().trim();
+  if (m === "kyperum" || m === "kyperum-standard" || m === "kyperum_estandar" || m === "estandar" || m === "standard") {
+    // Kyperum estándar: VM + cifrado, sin strings legibles.
     return obfuscateLua(source, seedBuf);
   }
   if (m === "light") return obfuscateLuaLight(source, seedBuf);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source, seedBuf);
   if (m === "strong") {
-    // Same VM engine with heavier decoy/pool padding (Prometheus maximum path).
+    // Same VM engine with heavier decoy/pool padding.
     return obfuscateLua(source, seedBuf, { heavy: true });
   }
   // default: Kyperum Obf
@@ -4532,17 +4431,9 @@ ${sourceCode}`;
 
     const rawSource = readScriptSource(script);
     if (rawSource == null || rawSource === "") return sendLua(kickPlayer("Source Missing"));
-    let plainSource;
-    try {
-      plainSource = await obfuscateWithPrometheus(rawSource, script);
-    } catch (error) {
-      console.error(`[loader] Protection failed for ${scriptId}:`, error.message);
-      return sendLua("-- Kyperum: Protection failed; no source was delivered.", 503);
-    }
-    if (!plainSource || plainSource === rawSource) {
-      console.error(`[loader] Protection produced unsafe output for ${scriptId}`);
-      return sendLua(kickPlayer("Protect Error"), 503);
-    }
+    // The next obfuscator will be integrated here. Until then, the source stays
+    // protected at rest and is delivered through the encrypted secure loader.
+    const plainSource = rawSource;
     const providedKey = (req.query.key || "").toLowerCase().trim();
 
     // ----- Pack part download (multi-instance safe) -----
@@ -4588,13 +4479,13 @@ ${sourceCode}`;
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
       // Keep the panel bootstrap executable. The user source is already protected
-      // above by Prometheus, while this layer performs key/HWID checks and decrypts it.
+      // This layer performs key/HWID checks and decrypts the protected payload.
       const deliveredLoader = boot;
       void incrementPublicMetric("loader_downloads");
       return sendLua(deliveredLoader);
     } catch (e) {
       console.error(`[loader] Final loader protection failed for ${scriptId}:`, e.message);
-      return sendLua("-- Kyperum: Prometheus loader protection failed; no source was delivered.", 503);
+      return sendLua("-- Kyperum: loader generation failed; no source was delivered.", 503);
     }
   }
 
