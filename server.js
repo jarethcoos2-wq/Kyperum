@@ -5789,23 +5789,10 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l" for="scriptObfuscator">Ofuscador</label>
-    <select id="scriptObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="prometheus" selected>Prometheus (motor único)</option>
-    </select>
-    <select id="scriptProtectionLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="maximo">Máximo: es full protección (lag)</option>
-      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
-      <option value="minimo">Light: es protección ligera</option>
-    </select>
-    <div id="scriptProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="scriptProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
-      <p id="scriptProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Protección full optimizada para equilibrar protección, tamaño y velocidad de ejecución.</p>
-    </div>
     <label class="l" for="scriptWebhook">Discord execution-log webhook (optional)</label>
     <input id="scriptWebhook" type="url" maxlength="1000" placeholder="https://discord.com/api/webhooks/…">
     <p style="color:var(--mute);font-size:12px;margin:-5px 0 12px">Receives the same execution embed as /logs. Only Discord webhook URLs are accepted.</p>
-    <p style="color:var(--mute);font-size:12px;margin:12px 0">The obfuscator you choose here is applied when the loader delivers your script. The source stays protected at rest and encrypted during transport.</p>
+    <p style="color:var(--mute);font-size:12px;margin:12px 0">El nuevo sistema de protección se añadirá próximamente. Tus scripts existentes conservan su configuración actual.</p>
     <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
   </section>
 
@@ -5850,19 +5837,6 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <option value="free">Free — public, no key</option>
     </select>
     <p style="color:var(--mute);font-size:12px;margin:0 0 12px">Free lets anyone get the loader from the function panel or use a copied loader without a key. Private keeps key-based access.</p>
-    <label class="l" for="editObfuscator">Ofuscador</label>
-    <select id="editObfuscator" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="prometheus" selected>Prometheus (motor único)</option>
-    </select>
-    <select id="editProtectionLevel" aria-label="Nivel de protección" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit;margin-bottom:8px">
-      <option value="maximo">Máximo: es full protección (lag)</option>
-      <option value="estandar" selected>Medium: es protección full un poco optimizado (recomendado)</option>
-      <option value="minimo">Light: es protección ligera</option>
-    </select>
-    <div id="editProtectionBox" style="border:1px solid rgba(57,232,121,.35);background:rgba(57,232,121,.07);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <b id="editProtectionTitle" style="color:#4ade80">Medium: protección full un poco optimizada (recomendado)</b>
-      <p id="editProtectionDesc" style="color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0">Protección full optimizada para equilibrar protección, tamaño y velocidad de ejecución.</p>
-    </div>
     <div id="editWebhookStatus" style="color:var(--mute);font-size:12px;margin:10px 0">No webhook configured.</div>
     <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
       <input type="checkbox" id="editWebhookChange" style="width:18px;height:18px;accent-color:var(--gold)">
@@ -5936,38 +5910,15 @@ function toggleMenu(id){
 document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
-var PROT_DESC={
-  'prometheus-minimo':['Light: protección ligera','Protección ligera para priorizar compatibilidad y velocidad de ejecución.'],
-  'prometheus-estandar':['Medium: protección full un poco optimizada (recomendado)','Protección full optimizada para equilibrar seguridad, tamaño y rendimiento.'],
-  'prometheus-maximo':['Máximo: full protección (lag)','Máximo nivel de protección; puede aumentar el tamaño y el tiempo de ejecución.']
-};
-function selectedScriptObf(selectId,levelId){
-  var level=$(levelId)&&$(levelId).value||'estandar';
-  return 'prometheus-'+level;
-}
-function syncProtection(selectId,titleId,descId,boxId,levelId){
-  var sel=$(selectId); if(!sel)return;
-  var mode=selectedScriptObf(selectId,levelId),p=PROT_DESC[mode]||PROT_DESC['prometheus-maximo'];
-  var t=$(titleId),d=$(descId),level=$(levelId);
-  if(t)t.textContent=p[0];
-  if(d)d.textContent=p[1];
-  if(level)level.style.display='block';
-}
-function initObfSelectors(){
-  var c=$('scriptObfuscator'); if(c){c.addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}); $('scriptProtectionLevel').addEventListener('change',function(){syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}); syncProtection('scriptObfuscator','scriptProtectionTitle','scriptProtectionDesc','scriptProtectionBox','scriptProtectionLevel');}
-  var e=$('editObfuscator'); if(e){e.addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');}); $('editProtectionLevel').addEventListener('change',function(){syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');});}
-}
-initObfSelectors();
 async function uploadScript(){
   var name=$('scriptName').value.trim(),source=$('scriptSource').value;
   var accessMode=$('scriptAccessMode').value;
-  var obfMode=selectedScriptObf('scriptObfuscator','scriptProtectionLevel');
   var webhookUrl=$('scriptWebhook').value.trim();
   if(!name){toast('Enter a script name','err');return;}
   if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
     location.reload();
@@ -5997,7 +5948,6 @@ async function openEdit(id){
     if(!r.ok){toast(d.error||'Failed to load script','err');closeEdit();return;}
     $('editName').value=d.name;setEditorValue('editSource',d.source||'',true);
     $('editAccessMode').value=d.accessMode||'private';
-    var eo=$('editObfuscator'),el=$('editProtectionLevel'); if(eo){var saved=d.obfMode||'prometheus-maximo'; eo.value='prometheus'; if(el)el.value=saved.replace(/^prometheus-/,'')||'maximo'; syncProtection('editObfuscator','editProtectionTitle','editProtectionDesc','editProtectionBox','editProtectionLevel');}
     $('editWebhookStatus').textContent=d.hasWebhook?'A webhook is configured. It remains unchanged unless you enable the option below.':'No webhook configured.';
   }catch(e){if(requestToken===editLoadToken){toast('Failed to load script source','err');closeEdit();}}
 }
@@ -6013,8 +5963,7 @@ async function saveEdit(){
     var webhookAction=$('editWebhookChange').checked?($('editWebhookUrl').value.trim()?'set':'clear'):'keep';
     var webhookUrl=$('editWebhookUrl').value.trim();
     var accessMode=$('editAccessMode').value;
-    var obfMode=selectedScriptObf('editObfuscator','editProtectionLevel');
-    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,obfMode:obfMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
+    var r=await fetch('/api/scripts/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,accessMode:accessMode,webhookAction:webhookAction,webhookUrl:webhookUrl})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save changes';return;}
     location.reload();
