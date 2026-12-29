@@ -13,6 +13,7 @@ const axios = require("axios");
 const { Pool } = require("pg");
 const { countries: COUNTRY_METADATA, languages: LANGUAGE_METADATA } = require("countries-list");
 const { MAX_ARCHIVE_BYTES, obfuscateLuaProjectArchive, readLuaProjectArchive } = require("./obf-archive");
+const { MERCURY_MAX_SOURCE_BYTES, MercuryApiError, obfuscateWithMercury } = require("./mercury");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -5173,6 +5174,7 @@ app.get("/obf", requireAuth, (req, res) => {
   <div class="h-row"><h2>OBF Script</h2><div class="ln"></div></div>
   <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
     Paste or upload a Lua/Luau script or ZIP project, obfuscate every Lua/Luau file, and download the result.
+    Mercury processes a single source file (up to 1 MB) on its service; its target is fixed to Roblox. Do not submit sensitive code to third-party processing.
     This is a standalone tool — separate from Discord protect / panels.
   </p>
 
@@ -5208,8 +5210,18 @@ app.get("/obf", requireAuth, (req, res) => {
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
       <option value="strong">Strong (Kyperum + heavier look)</option>
+      <option value="mercury">Mercury (Roblox)</option>
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
+    <div id="mercuryPresetWrap" style="display:none;margin-bottom:14px">
+      <label class="l" for="mercuryPreset">Mercury preset</label>
+      <select id="mercuryPreset" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font:inherit">
+        <option value="minimum">Minimum</option>
+        <option value="standard">Standard</option>
+        <option value="maximum" selected>Maximum</option>
+      </select>
+      <p style="color:var(--mute);font-size:12px;margin:6px 0 0">Mercury receives your source for processing. ZIP projects are not supported in this mode.</p>
+    </div>
     <div class="file-row">
       <label class="btn btn-ghost btn-sm" for="obfFile">Choose .lua / .luau / .txt / .zip file</label>
       <input id="obfFile" type="file" accept=".lua,.luau,.txt,.zip,text/plain,application/zip">
@@ -5225,13 +5237,16 @@ app.get("/obf", requireAuth, (req, res) => {
 `,
     script: `
 var MAX=${MAX_SOURCE_CHARS};
+var MAX_MERCURY=${MERCURY_MAX_SOURCE_BYTES};
 var MAX_ZIP=${MAX_ARCHIVE_BYTES};
 var selectedObfArchive=null;
+function isMercuryMode(){return $('obfMode')&&$('obfMode').value==='mercury';}
 function readObfFile(input){
   var f=input.files&&input.files[0]; if(!f)return;
   var isZip=/\.zip$/i.test(f.name);
   var notice=$('obfArchiveNotice');
   if(isZip){
+    if(isMercuryMode()){selectedObfArchive=null;notice.style.display='none';$('obfFileName').textContent='No file selected';toast('Mercury accepts one Lua/Luau source file, not ZIP projects','err');input.value='';return;}
     if(f.size>MAX_ZIP){selectedObfArchive=null;notice.style.display='none';$('obfFileName').textContent='No file selected';toast('ZIP files must be 50MB or smaller','err');input.value='';return;}
     selectedObfArchive=f;
     $('obfName').value=f.name.replace(/\.zip$/i,'');
@@ -5245,7 +5260,7 @@ function readObfFile(input){
   selectedObfArchive=null;
   notice.style.display='none';
   $('obfSource').placeholder='Or paste your Lua source here';
-  if(f.size>MAX){toast('Maximum file size is 25MB','err');input.value='';return;}
+  if(f.size>(isMercuryMode()?MAX_MERCURY:MAX)){toast(isMercuryMode()?'Mercury source files must be 1MB or smaller':'Maximum file size is 25MB','err');input.value='';return;}
   $('obfFileName').textContent=f.name;
   var r=new FileReader();
   r.onload=function(){ $('obfSource').value=String(r.result||''); };
@@ -5265,12 +5280,14 @@ var MODE_DESC={
   kyperum:'Default — custom VM + multi-layer encrypt (strongest menu option)',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
-  strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)'
+  strong:'Kyperum Obf + extra decoy padding (larger file, harder static skim)',
+  mercury:'Mercury API — fixed Roblox target; choose a Mercury protection preset below'
 };
 (function(){
-  var sel=$('obfMode'); var desc=$('obfModeDesc');
+  var sel=$('obfMode'); var desc=$('obfModeDesc'); var presetWrap=$('mercuryPresetWrap');
   if(sel&&desc){
-    sel.addEventListener('change',function(){ desc.textContent=MODE_DESC[sel.value]||''; });
+    var update=function(){desc.textContent=MODE_DESC[sel.value]||'';if(presetWrap)presetWrap.style.display=sel.value==='mercury'?'block':'none';};
+    sel.addEventListener('change',update); update();
   }
 })();
 async function runObf(){
@@ -5278,7 +5295,10 @@ async function runObf(){
   var archive=selectedObfArchive;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
   var mode=($('obfMode')&&$('obfMode').value)||'kyperum';
+  var preset=($('mercuryPreset')&&$('mercuryPreset').value)||'maximum';
   if(!archive&&!source.trim()){toast('Paste or upload a Lua script or ZIP project first','err');return;}
+  if(mode==='mercury'&&archive){toast('Mercury accepts one Lua/Luau source file, not ZIP projects','err');return;}
+  if(mode==='mercury'&&new Blob([source]).size>MAX_MERCURY){toast('Mercury source files must be 1MB or smaller','err');return;}
   var b=$('obfBtn'); b.disabled=true; b.textContent='Obfuscating...';
   try{
     var url='/api/obf';
@@ -5287,7 +5307,7 @@ async function runObf(){
       url+='?'+new URLSearchParams({name:name,mode:mode}).toString();
       request={method:'POST',headers:{'Content-Type':'application/zip'},body:archive};
     }else{
-      request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source,name:name,mode:mode})};
+      request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:source,name:name,mode:mode,preset:preset})};
     }
     var r=await fetch(url,request);
     if(!r.ok){
@@ -5319,24 +5339,31 @@ async function runObf(){
 app.post("/api/obf", requireAuth, express.raw({
   type: ["application/zip", "application/octet-stream"],
   limit: MAX_ARCHIVE_BYTES,
-}), (req, res) => {
+}), async (req, res) => {
   const userId = String(req.session.user.id);
   const isArchive = Buffer.isBuffer(req.body);
   let source;
   let name;
   let mode;
+  let preset;
   if (isArchive) {
     if (!req.body.length) return res.status(400).json({ error: "The uploaded ZIP is empty." });
     name = req.query.name;
     mode = req.query.mode;
   } else {
-    ({ source, name, mode } = req.body || {});
+    ({ source, name, mode, preset } = req.body || {});
     if (!source || typeof source !== "string" || !source.trim()) {
       return res.status(400).json({ error: "Lua source is required" });
     }
     if (source.length > MAX_SOURCE_CHARS) {
       return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
     }
+    if (mode === "mercury" && Buffer.byteLength(source, "utf8") > MERCURY_MAX_SOURCE_BYTES) {
+      return res.status(413).json({ error: "Mercury supports source files up to 1 MB." });
+    }
+  }
+  if (isArchive && mode === "mercury") {
+    return res.status(400).json({ error: "Mercury accepts one Lua/Luau source file, not ZIP projects." });
   }
 
   const limit = obfLimitFor(userId);
@@ -5363,7 +5390,12 @@ app.post("/api/obf", requireAuth, express.raw({
   let out;
   let luaFileCount = 1;
   try {
-    if (isArchive) {
+    if (mode === "mercury") {
+      out = await obfuscateWithMercury(source, preset, {
+        apiKey: process.env.MERCURY_API_KEY,
+        apiUrl: process.env.MERCURY_API_URL,
+      });
+    } else if (isArchive) {
       luaFileCount = archive.luaPaths.length;
       out = obfuscateLuaProjectArchive(archive, (luaSource, filename) => {
         if (luaSource.length > MAX_SOURCE_CHARS) {
@@ -5379,6 +5411,9 @@ app.post("/api/obf", requireAuth, express.raw({
       out = obfuscateByMode(source, mode || "kyperum");
     }
   } catch (e) {
+    if (e instanceof MercuryApiError) {
+      return res.status(e.status).json({ error: e.message });
+    }
     console.error("standalone obf failed:", e);
     if (isArchive && /^Lua source is not valid UTF-8:/.test(String(e.message))) {
       return res.status(400).json({ error: e.message });
