@@ -4587,11 +4587,9 @@ ${sourceCode}`;
     try {
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
-      // Protect the generated transport separately; its encrypted payload remains data
-      // until the loader decrypts and executes it once.
-      const deliveredLoader = isPrometheusMode(getScriptObfMode(script))
-        ? await obfuscateWithPrometheus(boot, script, "loader")
-        : boot;
+      // Keep the panel bootstrap executable. The user source is already protected
+      // above by Prometheus, while this layer performs key/HWID checks and decrypts it.
+      const deliveredLoader = boot;
       void incrementPublicMetric("loader_downloads");
       return sendLua(deliveredLoader);
     } catch (e) {
