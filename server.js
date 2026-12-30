@@ -2495,13 +2495,14 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .brand{grid-area:brand;min-height:0;padding:0 6px;justify-content:flex-start}
 .brand-mark{width:54px;height:36px}
 .burger{display:none}
-.nav-links{grid-area:links;display:flex;flex-direction:row;position:static;min-height:0;overflow-x:auto;overflow-y:hidden;align-items:center;justify-content:center;gap:5px;margin:0;padding:0 0 10px;scrollbar-width:none}
+.nav-links{grid-area:links;display:flex;flex-direction:row;position:static;min-height:0;overflow-x:auto;overflow-y:hidden;align-items:center;justify-content:flex-start;gap:5px;margin:0;padding:0 0 10px;scrollbar-width:none;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .nav-links::-webkit-scrollbar{display:none}
+.nav-links>a,.nav-links>.nav-group{flex:0 0 auto;scroll-snap-align:start}
 .nav-group{display:flex;align-items:center;gap:2px;padding:0;border:0}
 .nav-group-menu{display:flex;align-items:center;gap:2px}
 .nav-links a{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 11px;border:1px solid transparent;border-radius:11px;font-size:12px;font-weight:650;white-space:nowrap}
 .nav-group{display:grid;gap:3px;padding:7px 0;border-block:1px solid var(--line)}
-.nav-group-label{padding:4px 11px 2px;color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.nav-group-label{display:flex;align-items:center;gap:6px;padding:4px 11px 2px;color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
 .nav-group-menu{display:grid;gap:2px}
 .nav-group-menu a{width:100%;justify-content:flex-start}
 .nav-account-links{display:grid;gap:5px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line)}
@@ -2842,8 +2843,8 @@ function page({ req, title, active, body, script, bare }) {
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
-  const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
-  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">Bot</span><div class="nav-group-menu"><a href="/bot">Información</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
+  const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
+  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Información</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
   const accountNav = user
     ? `${link("/profile", "Cuenta", "profile")}<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>`
     : link("/login", "Cuenta", "profile");
@@ -5095,6 +5096,7 @@ app.post("/api/suggestions", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-29", title: "Navegación deslizable con iconos", text: "La fila principal de apartados ahora se desplaza horizontalmente sin comprimir los enlaces cuando no hay espacio. Script y Bot tienen identificadores visuales con iconos, mientras Panel, Ofuscador, Información, Invitar y Apariencia conservan sus accesos directos." },
     { date: "2026-12-29", title: "Sección Bot y guía de comandos", text: "Bot ahora es un apartado visible de la navegación con accesos directos a Información, Invitar y Apariencia. La página muestra el avatar y nombre del bot, y añade una guía de los comandos principales de Discord, incluyendo panel, keys, whitelist, blacklist, cookiegame, logs y HWID." },
     { date: "2026-12-29", title: "Navegación abierta y planes corregidos", text: "Ahora Inicio, Script, Panel, Ofuscador, Cuenta, Mi cuenta y Cerrar sesión permanecen visibles sin menús desplegables ni pasos adicionales. Panel y Ofuscador quedaron agrupados dentro de Script, Cuenta se alineó en la misma fila que el resto de la navegación y se ajustó la visualización responsive de los planes y precios." },
     { date: "2026-12-29", title: "Nueva entrada, navegación y sugerencias a Discord", text: "Se reorganizó la navegación en el orden solicitado, se separaron Bot y Apariencia, y la entrada se rediseñó con un workspace visual nuevo. Compra enlaza al bloque de compra existente; se añadió un formulario con validación y límites anti-spam que entrega las sugerencias al canal oficial de Discord." },
