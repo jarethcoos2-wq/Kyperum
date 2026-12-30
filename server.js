@@ -2498,6 +2498,15 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .nav-links{grid-area:links;display:flex;flex-direction:row;position:static;min-height:0;overflow-x:auto;overflow-y:hidden;align-items:center;justify-content:center;gap:5px;margin:0;padding:0 0 10px;scrollbar-width:none}
 .nav-links::-webkit-scrollbar{display:none}
 .nav-links a{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 11px;border:1px solid transparent;border-radius:11px;font-size:12px;font-weight:650;white-space:nowrap}
+.nav-group{position:relative;display:block}
+.nav-group>summary{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 11px;border:1px solid transparent;border-radius:11px;color:#98aa9c;font-size:12px;font-weight:650;cursor:pointer;list-style:none;white-space:nowrap}
+.nav-group>summary::-webkit-details-marker{display:none}
+.nav-group>summary::after{content:"⌄";color:var(--gold);font-size:12px;opacity:.75;transition:transform .16s}
+.nav-group[open]>summary::after{transform:rotate(180deg)}
+.nav-group:hover>summary,.nav-group.on>summary{color:var(--gold);background:rgba(183,255,71,.075)}
+.nav-group-menu{position:absolute;z-index:160;top:calc(100% + 7px);left:0;display:none;min-width:160px;padding:6px;border:1px solid var(--line);border-radius:12px;background:rgba(5,9,7,.98);box-shadow:var(--shadow-md)}
+.nav-group[open] .nav-group-menu{display:grid;gap:2px}
+.nav-group-menu a{width:100%;justify-content:flex-start}
 .nav-links a::before{display:inline-grid;place-items:center;width:16px;color:var(--gold);font-size:14px;line-height:1;opacity:.72}
 .nav-links a[href="/"]::before{content:"⌂"}.nav-links a[href="/dashboard"]::before{content:"▦"}.nav-links a[href="/appearance"]::before{content:"◉"}.nav-links a[href="/obf"]::before{content:"◇"}.nav-links a[href="/pricing"]::before{content:"◈"}.nav-links a[href="/changelog"]::before{content:"◷"}.nav-links a[href="/statistics"]::before{content:"▥"}.nav-links a[href="/redeem"]::before{content:"↳"}.nav-links a[href="/profile"]::before{content:"○"}
 .nav-links a:hover{transform:none;background:rgba(255,255,255,.045);color:var(--ink)}
@@ -2724,8 +2733,10 @@ body[data-view="pricing"] .pricing-current{grid-area:current;align-self:center;m
 body[data-view="pricing"] .pricing-flow{grid-area:flow;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px;padding-top:17px;border-top:1px solid var(--line)}
 body[data-view="pricing"] .pricing-flow span{align-items:center;font-size:12px}
 body[data-view="pricing"] .pricing-plan-board .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
-body[data-view="pricing"] .pricing-plan-board .plan{display:flex;flex-direction:column;min-width:0;min-height:100%;padding:27px 24px;border-radius:8px 24px 8px 24px}
+body[data-view="pricing"] .pricing-plan-board .plan{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;padding:27px 24px;border-radius:18px;background:linear-gradient(155deg,rgba(255,255,255,.04),rgba(13,21,16,.96) 48%)}
 body[data-view="pricing"] .pricing-plan-board .plan h3{font-size:20px}
+body[data-view="pricing"] .pricing-plan-board .plan .price{min-height:54px;margin:15px 0 7px;font-size:clamp(27px,2.4vw,36px);line-height:1.08;overflow-wrap:anywhere}
+body[data-view="pricing"] .pricing-plan-board .plan .localized-price{display:block;max-width:100%;white-space:normal}
 body[data-view="pricing"] .pricing-plan-board .plan ul{flex:1;margin:19px 0 24px}
 body[data-view="pricing"] .pricing-plan-board .plan>.btn{margin-top:auto}
 body[data-view="pricing"] .pricing-plan-board .plan.prem{transform:none}
@@ -2735,6 +2746,17 @@ body[data-view="pricing"] .pricing-plan-board .plan-plus .badge{background:var(-
 body[data-view="pricing"] .pricing-plan-board .plan-plus .price{color:var(--gold)}
 body[data-view="pricing"] .pricing-architecture+.buy{margin-top:28px}
 body[data-view="pricing"] .pricing-note{margin:14px 0 0;padding:11px 14px;border-left:2px solid rgba(183,255,71,.45);background:rgba(183,255,71,.035)}
+@media(max-width:1180px){body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:1/-1}}
+@media(max-width:600px){
+  .nav-group{width:100%}
+  .nav-group>summary{width:100%;min-height:43px;padding:10px 12px;font-size:13px}
+  .nav-group-menu{position:static;display:none;margin:0 0 3px;padding:3px 0 3px 14px;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+  .nav-group[open] .nav-group-menu{display:grid}
+  .nav-group-menu a{min-height:39px;padding:9px 12px}
+  body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:1fr;gap:12px}
+  body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:auto}
+  body[data-view="pricing"] .pricing-plan-board .plan{padding:22px 19px}
+}
 
 body[data-view="appearance"] .appearance-color-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,130px);gap:12px;align-items:start;width:100%;max-width:560px}
 body[data-view="appearance"] #appearancePanelColor{width:100%!important;max-width:100%;min-width:0;flex:1}
@@ -2810,6 +2832,7 @@ function page({ req, title, active, body, script, bare }) {
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
+  const scriptNav = `<details class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><summary>Script</summary><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></details>`;
   const accountNav = user
     ? `<details class="nav-account${active === "profile" ? " on" : ""}"><summary>Cuenta</summary><div class="nav-account-menu"><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div></details>`
     : link("/login", "Cuenta", "profile");
@@ -2836,7 +2859,8 @@ ${FONTS}
   <a class="brand" href="/"><img class="brand-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo">Veryumauth</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
-    ${link("/dashboard", "Scripts", "dashboard")}
+    ${link("/", "Inicio", "home")}
+    ${scriptNav}
     ${accountNav}
     ${link("/bot", "Bot", "bot")}
     ${link("/appearance", "Apariencia", "appearance")}
