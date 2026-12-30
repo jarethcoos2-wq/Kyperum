@@ -1412,7 +1412,7 @@ function formatCookieDuration(durationMs) {
   return `${Math.round(durationMs / unit[0])} ${unit[1]}`;
 }
 
-async function runDropKeyCountdown(channel, script, ownerId, durationMs, panelInfo) {
+async function runDropKeyCountdown(channel, script, ownerId, durationMs) {
   let keySaved = false;
   try {
     for (let remaining = 10; remaining >= 1; remaining -= 1) {
@@ -1444,9 +1444,8 @@ async function runDropKeyCountdown(channel, script, ownerId, durationMs, panelIn
     await writeKeys(keys);
     keySaved = true;
 
-    const durationText = durationMs === null ? "permanente" : formatCookieDuration(durationMs);
-    const result = `# GOOO!!\n\n🔑 Key para **${script.name}**: \`${key}\`\n\nAcceso: **${durationText}**, desde este momento.\nCanjéala con **Redeem Key** en el panel <#${panelInfo.channelId}>. La primera persona que la canjee obtiene el acceso; solo se usa una vez.`;
-    await channel.send({ content: result, allowedMentions: { parse: [] } });
+    await channel.send({ content: "@everyone @here\n# GOO!!", allowedMentions: { parse: ["everyone"] } });
+    await channel.send({ content: key, allowedMentions: { parse: [] } });
   } catch (err) {
     console.error(`❌ dropkey countdown failed: ${describeAxiosError(err)}`);
     const failure = keySaved
@@ -1474,7 +1473,7 @@ async function createDropKeyFromInteraction(interaction, script, durationMs) {
 
   await channel.send({ content: "# KEY DROP !!", allowedMentions: { parse: [] } });
   await interaction.editReply({ content: `✅ Drop de key iniciado para **${script.name}** en <#${channel.id}>.`, components: [] }).catch(() => {});
-  void runDropKeyCountdown(channel, script, interaction.user.id, durationMs, panelInfo);
+  void runDropKeyCountdown(channel, script, interaction.user.id, durationMs);
 }
 
 async function startCookieGame(channel, script, ownerId, durationMs, panelInfo) {
