@@ -63,10 +63,6 @@ const CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
 const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
-const RULES_POST_COMMAND_NAME = "publicar_reglas";
-const RULES_GUILD_ID = "1584630341006532669";
-const RULES_CHANNEL_ID = "1587933894857072842";
-const RULES_POSTED_FILE = path.join(DATA_DIR, "rules-embed-posted.json");
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -1219,14 +1215,10 @@ const commands = [
   new SlashCommandBuilder()
     .setName("logs")
     .setDescription("Create #veryumauth-registro for script execution logs"),
-  new SlashCommandBuilder()
-    .setName(RULES_POST_COMMAND_NAME)
-    .setDescription("Publica una sola vez el embed oficial de reglas"),
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
-const commandsToRegister = commands.filter(command => !["premiumwhitelist", "keypremium"].includes(command.name)
-  && (command.name !== RULES_POST_COMMAND_NAME || !fs.existsSync(RULES_POSTED_FILE)));
+const commandsToRegister = commands.filter(command => !["premiumwhitelist", "keypremium"].includes(command.name));
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
@@ -2268,65 +2260,6 @@ async function handleInteraction(interaction) {
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
-
-      if (commandName === RULES_POST_COMMAND_NAME) {
-        if (String(interaction.user.id) !== String(OWNER_ID)) {
-          return interaction.reply({ content: "❌ Este comando temporal solo puede usarlo el owner del bot.", ephemeral: true }).catch(() => {});
-        }
-        if (String(interaction.guildId || "") !== RULES_GUILD_ID) {
-          return interaction.reply({ content: "❌ Este comando solo funciona en el servidor Veryumauth autorizado.", ephemeral: true }).catch(() => {});
-        }
-        if (fs.existsSync(RULES_POSTED_FILE)) {
-          return interaction.reply({ content: "✅ Las reglas ya se publicaron; este comando temporal está desactivado.", ephemeral: true }).catch(() => {});
-        }
-
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const channel = await interaction.client.channels.fetch(RULES_CHANNEL_ID);
-          if (!channel || typeof channel.send !== "function" || String(channel.guildId || "") !== RULES_GUILD_ID) {
-            throw new Error("El canal fijado no existe, no es escribible o no pertenece al servidor esperado.");
-          }
-
-          const rulesEmbed = new EmbedBuilder()
-            .setTitle("🛡️ REGLAS DEL SERVIDOR | LOADER & SCRIPTS")
-            .setDescription("Bienvenido. Para mantener la comunidad segura, limpia y funcionando al 100%, sigue estas normas:")
-            .setColor(0x57F287)
-            .addFields(
-              { name: "1. 🚫 Prohibido el Malware y Archivos Externos", value: "No compartas ejecutables, scripts no verificados, webhooks ni links acortados. Todo archivo oficial solo se descarga desde los canales autorizados." },
-              { name: "2. 🔒 Seguridad de Keys y Cuentas", value: "Tu key/licencia del loader es personal e intransferible. Compartirla, intentar crackear el loader o pedir cracks resultará en **baneo permanente**." },
-              { name: "3. 🤝 Respeto en la Comunidad", value: "Nada de toxicidad, acoso, insultos ni spam. Ayuda a los nuevos si puedes, todos empezamos desde cero." },
-              { name: "4. 💬 Usa los Canales Correctos", value: "Reportes de bugs, soporte y dudas van en sus canales respectivos o abriendo un **ticket**. No hagas ping innecesario al Staff ni al Developer." },
-              { name: "5. 📢 Cero Publicidad / Self-Promo", value: "Prohibido promocionar otros servidores, scripts, tiendas o loaders (ni por MD a otros miembros)." },
-              { name: "6. ⚖️ Sanciones", value: "El incumplimiento de estas reglas conlleva advertencia, mute o ban dependiendo de la gravedad. Al permanecer aquí, aceptas los términos." }
-            );
-
-          const postedMessage = await channel.send({ embeds: [rulesEmbed] });
-          fs.writeFileSync(RULES_POSTED_FILE, JSON.stringify({
-            guildId: RULES_GUILD_ID,
-            channelId: RULES_CHANNEL_ID,
-            messageId: postedMessage.id,
-            postedAt: new Date().toISOString()
-          }, null, 2));
-
-          let commandRemoved = false;
-          try {
-            const rest = new REST({ version: "10" }).setToken(interaction.client.token);
-            await rest.delete(Routes.applicationCommand(interaction.applicationId, interaction.commandId));
-            commandRemoved = true;
-          } catch (removeError) {
-            console.warn("⚠️ Rules were posted, but Discord did not immediately remove /publicar_reglas:", removeError.message);
-          }
-
-          return interaction.editReply({
-            content: commandRemoved
-              ? `✅ Reglas publicadas en <#${RULES_CHANNEL_ID}>. El comando temporal se retiró y no volverá a registrarse.`
-              : `✅ Reglas publicadas en <#${RULES_CHANNEL_ID}>. El comando quedó marcado como usado y se retirará al sincronizarse.`
-          }).catch(() => {});
-        } catch (err) {
-          console.error("❌ Temporary rules publication failed:", err.message || err);
-          return interaction.editReply({ content: "❌ No se pudieron publicar las reglas. El comando temporal sigue disponible para reintentar." }).catch(() => {});
-        }
-      }
 
       if (commandName === "logmessage") {
         if (String(interaction.user.id) !== String(OWNER_ID)) {
