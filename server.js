@@ -48,6 +48,9 @@ const BOT_1_TAG = process.env.BOT_1_TAG || "Veryumauth#0001";
 const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "https://cdn.discordapp.com/embed/avatars/0.png";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
+const SUGGESTION_CHANNEL_ID = "1587667934736683110";
+const SUGGESTION_GUILD_ID = "1584630341006532669";
+const suggestionRateLimits = new Map();
 
 /** Catalog containing the single Discord bot used by the website */
 function getBotCatalog() {
@@ -2805,9 +2808,11 @@ function page({ req, title, active, body, script, bare }) {
   const localeCountry = normalizeCountryCode(user?.preferredCountry);
   const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
-  const navTranslations = { home: "nav.home", dashboard: "nav.dashboard", appearance: "nav.bot", obf: "nav.obf", pricing: "nav.plans", changelog: "nav.changelog", statistics: "nav.statistics", redeem: "nav.redeem", profile: "nav.account" };
-  const sectionName = ({ home: "HOME", dashboard: "DASHBOARD", appearance: "BOT IDENTITY", obf: "OBFUSCATOR", pricing: "PLANS", changelog: "CHANGELOG", statistics: "STATISTICS", redeem: "REDEEM", profile: "ACCOUNT" })[active] || "WORKSPACE";
-  const link = (href, label, key) => `<a href="${href}" data-i18n="${navTranslations[key] || ""}"${active === key ? ' class="on"' : ""}>${label}</a>`;
+  const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
+  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
+  const accountNav = user
+    ? `<details class="nav-account${active === "profile" ? " on" : ""}"><summary>Cuenta</summary><div class="nav-account-menu"><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div></details>`
+    : link("/login", "Cuenta", "profile");
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
@@ -2823,6 +2828,7 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
+<link rel="stylesheet" href="/assets/site-redesign.css?v=20261229">
 <style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
@@ -2830,27 +2836,27 @@ ${FONTS}
   <a class="brand" href="/"><img class="brand-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo">Veryumauth</a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
-    ${link("/", "Home", "home")}
-    ${link("/dashboard", "Dashboard", "dashboard")}
-    ${user ? link("/appearance", "Bot identity", "appearance") : ""}
-    ${link("/obf", "Obfuscator", "obf")}
-    ${link("/pricing", "Plans", "pricing")}
-    ${link("/changelog", "Changelog", "changelog")}
-    ${link("/statistics", "Statistics", "statistics")}
-    ${link("/redeem", "Redeem", "redeem")}
-    ${user ? link("/profile", "Account", "profile") : ""}
-
+    ${link("/dashboard", "Scripts", "dashboard")}
+    ${accountNav}
+    ${link("/bot", "Bot", "bot")}
+    ${link("/appearance", "Apariencia", "appearance")}
+    ${link("/pricing", "Plan", "pricing")}
+    ${link("/changelog", "Registro de cambios", "changelog")}
+    ${link("/pricing#buy", "Compra", "purchase")}
+    ${link("/redeem", "Key", "redeem")}
+    ${link("/statistics", "Estadísticas", "statistics")}
+    <a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a>
   </nav>
   <div class="nav-right">${right}</div>
 </div></header>
 <div class="workspace-bar" aria-label="Current section">
   <div class="workspace-path"><span class="workspace-mark">V</span><span class="workspace-root">Veryumauth</span><span class="workspace-sep">/</span><strong>${sectionName}</strong></div>
-  <div class="workspace-tools"><span class="workspace-caption">CONTROL SPACE</span>${active === "dashboard" ? `<a href="/profile">Account ↗</a>` : user ? `<a href="/dashboard">Open dashboard ↗</a>` : `<a href="/login">Sign in ↗</a>`}</div>
+  <div class="workspace-tools"><span class="workspace-caption">VERYUMAUTH</span>${active === "dashboard" ? `<a href="/profile">Cuenta ↗</a>` : user ? `<a href="/dashboard">Abrir Scripts ↗</a>` : `<a href="/login">Iniciar sesión ↗</a>`}</div>
 </div>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span><img class="footer-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo"> Veryumauth — Lua script protection</span>
-  <nav><a href="/pricing" data-i18n="nav.plans">Pricing</a><a href="/changelog">Changelog</a><a href="/statistics">Statistics</a><a href="/redeem" data-i18n="nav.redeem">Redeem Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Owner / Support</a></nav>
+  <nav><a href="/pricing">Plan</a><a href="/changelog">Registro de cambios</a><a href="/statistics">Estadísticas</a><a href="/obf">OBF</a><a href="/redeem">Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invitar bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a><a href="/#suggestions">Enviar sugerencia</a></nav>
 </div></footer>`}
 <script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${script || ""}</script>
 </body>
@@ -4995,8 +5001,67 @@ app.get("/api/public/statistics", async (req, res) => {
   }
 });
 
+app.post("/api/suggestions", async (req, res) => {
+  const topic = String(req.body?.topic || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80);
+  const message = String(req.body?.message || "").trim();
+  if (req.body?.website) return res.json({ ok: true });
+  if (!topic || message.length < 10 || message.length > 1200) {
+    return res.status(400).json({ error: "Escribe un tema y una sugerencia de 10 a 1200 caracteres." });
+  }
+  const origin = req.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host.toLowerCase() !== String(req.get("host") || "").toLowerCase()) {
+        return res.status(403).json({ error: "Origen de solicitud no válido." });
+      }
+    } catch {
+      return res.status(403).json({ error: "Origen de solicitud no válido." });
+    }
+  }
+
+  const rateKey = req.session?.user?.id ? `user:${req.session.user.id}` : `ip:${req.ip || req.socket.remoteAddress || "unknown"}`;
+  const now = Date.now();
+  let rate = suggestionRateLimits.get(rateKey);
+  if (!rate || rate.resetAt <= now) rate = { count: 0, resetAt: now + 15 * 60 * 1000 };
+  if (rate.count >= 3) return res.status(429).json({ error: "Límite alcanzado. Vuelve a intentarlo en unos minutos." });
+  rate.count += 1;
+  suggestionRateLimits.set(rateKey, rate);
+  if (suggestionRateLimits.size > 5000) {
+    for (const [key, value] of suggestionRateLimits) if (value.resetAt <= now) suggestionRateLimits.delete(key);
+  }
+
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+  if (!token) return res.status(503).json({ error: "El envío de sugerencias no está disponible en este momento." });
+  try {
+    const headers = { Authorization: `Bot ${token}` };
+    const channel = await axios.get(`https://discord.com/api/v10/channels/${SUGGESTION_CHANNEL_ID}`, { headers, timeout: 8000 });
+    if (String(channel.data?.guild_id || "") !== SUGGESTION_GUILD_ID) {
+      console.error("Suggestion channel does not belong to the configured Discord server");
+      return res.status(503).json({ error: "El canal de sugerencias no está disponible." });
+    }
+    const user = req.session?.user;
+    const author = user ? `${String(user.username || "Usuario Veryumauth").slice(0, 80)} · ID ${String(user.id).slice(0, 30)}` : "Visitante de la web";
+    await axios.post(`https://discord.com/api/v10/channels/${SUGGESTION_CHANNEL_ID}/messages`, {
+      embeds: [{
+        title: "Nueva sugerencia de Veryumauth",
+        description: message,
+        color: 0xb7ff47,
+        fields: [{ name: "Tema", value: topic }, { name: "Enviado por", value: author }, { name: "Origen", value: "Formulario web" }],
+        timestamp: new Date().toISOString(),
+        footer: { text: "Veryumauth · Sugerencias" },
+      }],
+      allowed_mentions: { parse: [] },
+    }, { headers, timeout: 8000 });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.warn("Discord suggestion delivery failed:", err.response?.status || err.code || err.message);
+    return res.status(502).json({ error: "No se pudo enviar ahora. Prueba más tarde o usa el enlace de Discord." });
+  }
+});
+
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-29", title: "Nueva entrada, navegación y sugerencias a Discord", text: "Se reorganizó la navegación en el orden solicitado, se separaron Bot y Apariencia, y la entrada se rediseñó con un workspace visual nuevo. Compra enlaza al bloque de compra existente; se añadió un formulario con validación y límites anti-spam que entrega las sugerencias al canal oficial de Discord." },
     { date: "2026-12-29", title: "Mercury integrado en scripts y color de cuenta", text: "Mercury ya puede seleccionarse al crear o editar scripts con los niveles Mínimo, Estándar y Máximo (recomendado). Se añadió el color personalizable de la web en Cuenta/Perfil, aplicado a los acentos de la interfaz; la personalización del embed del panel continúa disponible desde Bot identity." },
     { date: "2026-12-26", title: "Veryumauth Auth: editor funcional y validación real", text: "Se corrigió la generación del JavaScript inline, la sincronización al importar o abrir fuentes, el resaltado Lua, la numeración, la búsqueda con coincidencias resaltadas, el reemplazo, el salto a diagnósticos, la sangría, los pares de delimitadores y la guía de tres pasos. Se añadió validación de sintaxis con el compilador oficial `luau-compile --only-parse` (requiere instalar el binario en el servidor), además del asistente IA con correcciones aplicables (requiere configurar su API). El reconocimiento y la lectura por voz usan Web Speech y dependen del navegador, el permiso de micrófono y HTTPS." },
     { date: "2026-12-26", title: "Filtro de fuentes peligrosas (retirado)", text: "Se retiró la política que bloqueaba loadstring/load, solicitudes HTTP, APIs de executor, módulos remotos y URLs de webhooks al validar o entregar fuentes. La validación sintáctica de Luau y los controles de acceso por key y HWID se mantienen." },
@@ -5025,82 +5090,106 @@ app.get("/statistics", (req, res) => {
   res.send(page({ req, title: "Statistics • Veryumauth", active: "statistics", body, script }));
 });
 
+app.get("/bot", (req, res) => {
+  const bot = getBotCatalog()[0];
+  const serverCount = getBotServerCount(bot.id).toLocaleString("es-ES");
+  const appearanceTarget = req.session?.user ? "/appearance" : "/login";
+  const body = `<main class="wrap">
+    <section class="bot-hero">
+      <div><span class="v-eyebrow"><i></i> BOT DE DISCORD · VERYUMAUTH</span>
+        <h1>Tu servidor.<br><em>Tus controles.</em></h1>
+        <p>Conecta el bot oficial para gestionar paneles, claves, whitelist y reinicios de HWID desde Discord. La identidad visual del bot se configura por separado, en Apariencia.</p>
+        <div class="bot-hero-actions"><a class="btn btn-gold" href="${escapeHtml(bot.invite)}" target="_blank" rel="noopener">Invitar bot ↗</a><a class="btn btn-ghost" href="${appearanceTarget}">Abrir Apariencia</a><a class="v-text-link" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Comunidad y soporte ↗</a></div>
+      </div>
+      <div class="bot-profile"><img src="${escapeHtml(bot.avatar)}" alt="Avatar de ${escapeHtml(bot.name)}"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.tag)}</small></div>
+    </section>
+    <section class="landing-section" style="border-top:0;padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">UNA INTEGRACIÓN, DOS ESPACIOS</span><h2>Operación y apariencia, cada una en su lugar.</h2><p>El bot maneja las acciones y permisos de Discord. Las opciones visuales de nombre, imagen y descripción viven en la página Apariencia y se aplican al servidor que elijas.</p></div>
+      <div class="bot-facts"><article><b>Gestión desde Discord</b><p>Publica paneles y administra acceso con comandos del bot.</p></article><article><b>Personalización visual</b><p>Configura los elementos visuales desde Apariencia; son independientes del embed del panel.</p></article><article><b>Alcance del bot</b><p>Actualmente registrado en ${serverCount} servidor(es), según el último dato recibido.</p></article></div>
+    </section>
+  </main>`;
+  res.send(page({ req, title: "Bot • Veryumauth", active: "bot", body }));
+});
+
 app.get("/", (req, res) => {
   const db = readDB();
-  const base = getBaseUrl(req);
   const user = req.session && req.session.user;
   const nScripts = db.length;
   const nUsers = new Set(db.map((s) => s.ownerId)).size;
   const nKeys = readKeys().length;
   const nGuilds = readJSON(GUILDS_FILE, []).length;
-
   const body = `
-<main class="wrap">
-  <section class="hero home-hero">
-    <div class="home-hero-copy">
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(183,255,71,.3);color:var(--gold)">⚡ Built for Roblox script sellers</div>
-      <h1>Protect your Lua scripts.<br><em>Control every key.</em></h1>
-      <p class="lead">Keep your source on Veryumauth's server, deliver it only to buyers with a valid key, and bind each key to one device. Manage access from Discord.</p>
+<main class="wrap advanced-landing">
+  <section class="advanced-hero">
+    <div class="advanced-hero-copy">
+      <span class="v-eyebrow"><i></i> PLATAFORMA DE CONTROL · VERYUMAUTH</span>
+      <h1>Tu código.<br><em>Tus reglas.</em></h1>
+      <p>Una forma más clara de proteger, entregar y administrar tus scripts: centraliza los accesos, las keys y las operaciones de Discord en un solo espacio.</p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
-        <a class="btn btn-ghost" href="/pricing">See pricing</a>
-        <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
+        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Abrir Scripts" : "Empezar con Discord"}</a>
+        <a class="btn btn-ghost" href="/pricing">Explorar planes</a>
+        <a class="btn btn-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a>
       </div>
+      <div class="v-trustline"><span><i></i><b>Keys y acceso</b> en un mismo flujo</span><span><i></i><b>Integración</b> con Discord</span><span><i></i><b>Panel web</b> para creadores</span></div>
     </div>
-    <div class="term" aria-label="Example loader session">
-      <div class="term-bar"><s></s><s></s><s></s><span>executor</span><span class="term-status"><i></i> Live validation</span></div>
-      <div class="term-body">
-        <span class="ln"><span class="c">-- what your buyer runs</span></span>
-        <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
-        <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua"</span>))()</span>
-        <span class="ln"><span class="c">-- server side</span></span>
-        <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
-        <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
-        <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
+    <div class="control-console" aria-label="Vista previa de control de acceso">
+      <div class="console-top"><div class="console-brand"><img src="/assets/veryumauth-logo.jpg" alt=""> VERYUMAUTH / CONTROL</div><span class="console-state"><i></i> VISTA PREVIA</span></div>
+      <div class="console-main"><span class="console-kicker">RESUMEN DE ACCESO</span><h2>Una capa para cada decisión.</h2>
+        <div class="console-identity"><span class="console-v">V</span><div><strong>Creator workspace</strong><small>SCRIPTS · KEYS · DISCORD</small></div><span class="identity-ok">READY</span></div>
+        <div class="console-checks">
+          <div class="console-check"><span class="check-icon">01</span><strong>Script seleccionado</strong><small>CONTROLADO</small><span>ACTIVO</span></div>
+          <div class="console-check"><span class="check-icon">02</span><strong>Key y vigencia</strong><small>VERIFICABLE</small><span>LISTO</span></div>
+          <div class="console-check"><span class="check-icon">03</span><strong>Acción desde Discord</strong><small>INTEGRADA</small><span>LISTO</span></div>
+        </div>
       </div>
-    </div>
-  </section>
-  <div class="home-metrics-strip" aria-label="Veryumauth platform totals">
-    <div><span>PROTECTED</span><b>${nScripts}</b><small>scripts</small></div>
-    <div><span>CREATORS</span><b>${nUsers}</b><small>developers</small></div>
-    <div><span>ACCESS</span><b>${nKeys}</b><small>keys issued</small></div>
-    <div><span>NETWORK</span><b>${nGuilds}</b><small>Discord servers</small></div>
-  </div>
-
-  <section class="section" id="features">
-    <div class="split">
-      <div>
-        <h2>Everything a script seller needs, nothing they don't.</h2>
-        <p class="sub">Upload once on the web, then sell and support from your Discord server.</p>
-      </div>
-      <div class="rows">
-        <div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div>
-        <div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div>
-        <div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div>
-        <div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div>
-        <div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div>
-        <div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket.</p></div>
-      </div>
+      <div class="console-bottom"><span>WORKSPACE</span><span class="console-meter"><i></i></span><b>VERYUMAUTH</b></div>
     </div>
   </section>
 
-  <section class="section">
-    <h2>From upload to first sale</h2>
-    <div class="steps">
-      <div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
-      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/panel</span>, then whitelist buyers or generate keys.</p></div>
-      <div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
+  <section class="platform-strip" aria-label="Indicadores de la plataforma">
+    <div><b>${nScripts.toLocaleString("es-ES")}</b><span>Scripts registrados</span></div>
+    <div><b>${nUsers.toLocaleString("es-ES")}</b><span>Creadores</span></div>
+    <div><b>${nKeys.toLocaleString("es-ES")}</b><span>Keys emitidas</span></div>
+    <div><b>${nGuilds.toLocaleString("es-ES")}</b><span>Servidores Discord</span></div>
+  </section>
+
+  <section class="landing-section" id="features">
+    <div class="landing-heading"><span class="v-eyebrow">DISEÑADO PARA CREAR Y ADMINISTRAR</span><h2>Más control, menos pasos sueltos.</h2><p>Organiza el trabajo desde la web y deja que Discord sea el punto de operación para tu comunidad.</p></div>
+    <div class="capability-grid">
+      <article class="capability-card"><span class="capability-index">01 / SCRIPTS</span><h3>Todo parte de tu workspace</h3><p>Crea y administra scripts desde un panel dedicado, con opciones y límites visibles según tu cuenta.</p></article>
+      <article class="capability-card"><span class="capability-index">02 / ACCESO</span><h3>Keys y reglas más claras</h3><p>Controla quién puede acceder, cuánto dura una key y cómo se vincula al dispositivo.</p></article>
+      <article class="capability-card"><span class="capability-index">03 / DISCORD</span><h3>Operación conectada</h3><p>Usa los paneles y comandos del bot para atender accesos y gestionar tu servidor.</p></article>
     </div>
   </section>
 
-  <section class="section" style="border-top:none;padding-top:0">
-    <div class="cta-band">
-      <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
-      <div class="hero-cta" style="margin:0"><a class="btn btn-gold" href="/pricing">Compare plans</a><a class="btn btn-ghost" href="/redeem">Redeem a key</a></div>
+  <section class="landing-section">
+    <div class="landing-heading"><span class="v-eyebrow">UN FLUJO SIMPLE</span><h2>De tu primer script a tu comunidad.</h2><p>La interfaz separa cada área para que siempre sepas dónde continuar.</p></div>
+    <div class="flowline">
+      <article class="flow-step"><span>01 · PREPARA</span><h3>Organiza tus scripts</h3><p>Inicia sesión y abre el área Scripts para crear tu espacio de trabajo.</p></article>
+      <article class="flow-step"><span>02 · CONECTA</span><h3>Configura el bot</h3><p>Invita Veryumauth y administra el acceso desde tu servidor de Discord.</p></article>
+      <article class="flow-step"><span>03 · CRECE</span><h3>Elige tu plan</h3><p>Compara los niveles disponibles y canjea tu key cuando quieras activar una mejora.</p></article>
+    </div>
+  </section>
+
+  <section class="landing-section" id="suggestions">
+    <div class="community-panel">
+      <div class="community-copy">
+        <span class="v-eyebrow"><i></i> COMUNIDAD · CANAL DE SUGERENCIAS</span>
+        <h2>La siguiente mejora también puede ser tu idea.</h2>
+        <p>Únete al Discord o envía tu propuesta aquí mismo. Las sugerencias del formulario llegan al canal designado de Veryumauth.</p>
+        <div class="community-actions"><a class="btn btn-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Entrar al Discord ↗</a><a class="btn btn-ghost" href="https://discord.com/channels/${SUGGESTION_GUILD_ID}/${SUGGESTION_CHANNEL_ID}" target="_blank" rel="noopener">Abrir #sugerencias ↗</a></div>
+      </div>
+      <form class="suggestion-form" id="suggestionForm">
+        <label for="suggestionTopic">Tema<input id="suggestionTopic" name="topic" maxlength="80" placeholder="Ej. Una mejora para el panel" required></label>
+        <label for="suggestionMessage">Tu sugerencia<textarea id="suggestionMessage" name="message" minlength="10" maxlength="1200" placeholder="Cuéntanos qué te gustaría mejorar…" required></textarea></label>
+        <div class="suggestion-honeypot" aria-hidden="true"><label for="suggestionWebsite">Sitio web<input id="suggestionWebsite" name="website" tabindex="-1" autocomplete="off"></label></div>
+        <p class="suggestion-status" id="suggestionStatus" aria-live="polite">El mensaje se enviará al canal #sugerencias del Discord oficial.</p>
+        <button class="btn btn-gold" type="submit">Enviar sugerencia</button>
+      </form>
     </div>
   </section>
 </main>`;
-  res.send(page({ req, title: "Veryumauth — Lua Protection System", active: "home", body }));
+  const script = `(()=>{const form=document.getElementById('suggestionForm');if(!form)return;const button=form.querySelector('button[type="submit"]');const status=document.getElementById('suggestionStatus');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;button.textContent='Enviando…';status.dataset.type='';status.textContent='Enviando al canal de sugerencias…';try{const response=await fetch('/api/suggestions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:form.elements.topic.value,message:form.elements.message.value,website:form.elements.website.value})});const result=await response.json();if(!response.ok)throw new Error(result.error||'No se pudo enviar.');form.reset();status.dataset.type='success';status.textContent='¡Gracias! Tu sugerencia llegó al canal de Veryumauth.';}catch(error){status.dataset.type='error';status.textContent=error.message||'No se pudo enviar. Usa el enlace de Discord para intentarlo de nuevo.';}finally{button.disabled=false;button.textContent='Enviar sugerencia';}});})();`;
+  res.send(page({ req, title: "Veryumauth — Scripts, acceso y Discord", active: "home", body, script }));
 });
 
 app.get("/pricing", (req, res) => {
@@ -5127,7 +5216,7 @@ app.get("/pricing", (req, res) => {
     </div>
   </div>
 
-  <div class="buy">
+  <div class="buy" id="buy">
     <div class="box">
       <h3>How to get Premium</h3>
       <ol>
