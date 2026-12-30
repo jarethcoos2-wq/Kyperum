@@ -2199,7 +2199,7 @@ input[type=file]{display:none}
 
 .admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:24px}.admin-grid .box{min-width:0}.admin-form{display:grid;gap:10px;margin-top:16px}.admin-form select,.admin-form input{width:100%;border:1px solid var(--line2);border-radius:11px;background:#0d0b0f;color:var(--ink);padding:12px 14px;font-size:14px}.admin-form button{width:100%}.admin-hint{color:var(--mute);font-size:12px;margin-top:14px;word-break:break-word}.admin-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}@media(max-width:760px){.admin-grid{grid-template-columns:1fr}}
 
-/* ===== KYPerum visual system refresh ===== */
+/* ===== Veryumauth visual system refresh ===== */
 :root{
   --bg:#050907;--bg2:#09110c;--panel:#0d1510;--panel2:#121d16;
   --line:rgba(203,255,219,.085);--line2:rgba(203,255,219,.16);
@@ -2507,6 +2507,11 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .nav-group-menu{position:absolute;z-index:160;top:calc(100% + 7px);left:0;display:none;min-width:160px;padding:6px;border:1px solid var(--line);border-radius:12px;background:rgba(5,9,7,.98);box-shadow:var(--shadow-md)}
 .nav-group[open] .nav-group-menu{display:grid;gap:2px}
 .nav-group-menu a{width:100%;justify-content:flex-start}
+.nav-account-links{display:grid;gap:5px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line)}
+.nav-account-label{padding:7px 11px 2px;color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.nav-account-links a{min-height:36px;padding:8px 11px;font-size:12px}
+.nav-account-links a:last-child{color:var(--mute)}
+.nav-account-links a:last-child:hover{color:var(--bad)}
 .nav-links a::before{display:inline-grid;place-items:center;width:16px;color:var(--gold);font-size:14px;line-height:1;opacity:.72}
 .nav-links a[href="/"]::before{content:"⌂"}.nav-links a[href="/dashboard"]::before{content:"▦"}.nav-links a[href="/appearance"]::before{content:"◉"}.nav-links a[href="/obf"]::before{content:"◇"}.nav-links a[href="/pricing"]::before{content:"◈"}.nav-links a[href="/changelog"]::before{content:"◷"}.nav-links a[href="/statistics"]::before{content:"▥"}.nav-links a[href="/redeem"]::before{content:"↳"}.nav-links a[href="/profile"]::before{content:"○"}
 .nav-links a:hover{transform:none;background:rgba(255,255,255,.045);color:var(--ink)}
@@ -2834,7 +2839,7 @@ function page({ req, title, active, body, script, bare }) {
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const scriptNav = `<details class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><summary>Script</summary><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></details>`;
   const accountNav = user
-    ? `<details class="nav-account${active === "profile" ? " on" : ""}"><summary>Cuenta</summary><div class="nav-account-menu"><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div></details>`
+    ? `<div class="nav-account-links${active === "profile" ? " on" : ""}"><span class="nav-account-label">Cuenta</span><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div>`
     : link("/login", "Cuenta", "profile");
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
