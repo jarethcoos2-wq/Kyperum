@@ -2845,9 +2845,8 @@ function page({ req, title, active, body, script, bare }) {
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
   const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Información</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
-  const accountNav = user
-    ? `${link("/profile", "Cuenta", "profile")}<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>`
-    : link("/login", "Cuenta", "profile");
+  const accountNav = `<div class="nav-group${active === "profile" ? " on" : ""}"><span class="nav-group-label">👤 Cuenta</span><div class="nav-group-menu">${user ? `<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>` : `<a href="/login">Iniciar sesión</a>`}</div></div>`;
+  const purchaseNav = `<div class="nav-group${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">🛒 Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
@@ -2873,12 +2872,10 @@ ${FONTS}
   <nav class="nav-links" id="navLinks">
     ${link("/", "Inicio", "home")}
     ${scriptNav}
-    ${accountNav}
     ${botNav}
-    ${link("/pricing", "Plan", "pricing")}
+    ${accountNav}
+    ${purchaseNav}
     ${link("/changelog", "Registro de cambios", "changelog")}
-    ${link("/pricing#buy", "Compra", "purchase")}
-    ${link("/redeem", "Key", "redeem")}
     ${link("/statistics", "Estadísticas", "statistics")}
     <a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a>
   </nav>
@@ -5096,6 +5093,7 @@ app.post("/api/suggestions", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-29", title: "Cuenta y Compras por secciones", text: "Cuenta y Compras ahora siguen el mismo patrón visual que Script y Bot: cada uno tiene un nombre visible con su propio icono y sus accesos internos. Cuenta contiene Mi cuenta y Cerrar sesión; Compras reúne Planes, Comprar y Canjear." },
     { date: "2026-12-29", title: "Navegación deslizable con iconos", text: "La fila principal de apartados ahora se desplaza horizontalmente sin comprimir los enlaces cuando no hay espacio. Script y Bot tienen identificadores visuales con iconos, mientras Panel, Ofuscador, Información, Invitar y Apariencia conservan sus accesos directos." },
     { date: "2026-12-29", title: "Sección Bot y guía de comandos", text: "Bot ahora es un apartado visible de la navegación con accesos directos a Información, Invitar y Apariencia. La página muestra el avatar y nombre del bot, y añade una guía de los comandos principales de Discord, incluyendo panel, keys, whitelist, blacklist, cookiegame, logs y HWID." },
     { date: "2026-12-29", title: "Navegación abierta y planes corregidos", text: "Ahora Inicio, Script, Panel, Ofuscador, Cuenta, Mi cuenta y Cerrar sesión permanecen visibles sin menús desplegables ni pasos adicionales. Panel y Ofuscador quedaron agrupados dentro de Script, Cuenta se alineó en la misma fila que el resto de la navegación y se ajustó la visualización responsive de los planes y precios." },
