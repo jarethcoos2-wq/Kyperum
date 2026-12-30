@@ -2497,15 +2497,12 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .burger{display:none}
 .nav-links{grid-area:links;display:flex;flex-direction:row;position:static;min-height:0;overflow-x:auto;overflow-y:hidden;align-items:center;justify-content:center;gap:5px;margin:0;padding:0 0 10px;scrollbar-width:none}
 .nav-links::-webkit-scrollbar{display:none}
+.nav-group{display:flex;align-items:center;gap:2px;padding:0;border:0}
+.nav-group-menu{display:flex;align-items:center;gap:2px}
 .nav-links a{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 11px;border:1px solid transparent;border-radius:11px;font-size:12px;font-weight:650;white-space:nowrap}
-.nav-group{position:relative;display:block}
-.nav-group>summary{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 11px;border:1px solid transparent;border-radius:11px;color:#98aa9c;font-size:12px;font-weight:650;cursor:pointer;list-style:none;white-space:nowrap}
-.nav-group>summary::-webkit-details-marker{display:none}
-.nav-group>summary::after{content:"⌄";color:var(--gold);font-size:12px;opacity:.75;transition:transform .16s}
-.nav-group[open]>summary::after{transform:rotate(180deg)}
-.nav-group:hover>summary,.nav-group.on>summary{color:var(--gold);background:rgba(183,255,71,.075)}
-.nav-group-menu{position:absolute;z-index:160;top:calc(100% + 7px);left:0;display:none;min-width:160px;padding:6px;border:1px solid var(--line);border-radius:12px;background:rgba(5,9,7,.98);box-shadow:var(--shadow-md)}
-.nav-group[open] .nav-group-menu{display:grid;gap:2px}
+.nav-group{display:grid;gap:3px;padding:7px 0;border-block:1px solid var(--line)}
+.nav-group-label{padding:4px 11px 2px;color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.nav-group-menu{display:grid;gap:2px}
 .nav-group-menu a{width:100%;justify-content:flex-start}
 .nav-account-links{display:grid;gap:5px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line)}
 .nav-account-label{padding:7px 11px 2px;color:var(--gold);font:700 10px var(--mono);letter-spacing:.14em;text-transform:uppercase}
@@ -2753,10 +2750,9 @@ body[data-view="pricing"] .pricing-architecture+.buy{margin-top:28px}
 body[data-view="pricing"] .pricing-note{margin:14px 0 0;padding:11px 14px;border-left:2px solid rgba(183,255,71,.45);background:rgba(183,255,71,.035)}
 @media(max-width:1180px){body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:repeat(2,minmax(0,1fr))}body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:1/-1}}
 @media(max-width:600px){
-  .nav-group{width:100%}
-  .nav-group>summary{width:100%;min-height:43px;padding:10px 12px;font-size:13px}
-  .nav-group-menu{position:static;display:none;margin:0 0 3px;padding:3px 0 3px 14px;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
-  .nav-group[open] .nav-group-menu{display:grid}
+  .nav-group{display:grid;width:100%;padding:5px 0;border-block:1px solid var(--line)}
+  .nav-group-label{padding:6px 12px 3px}
+  .nav-group-menu{display:grid;margin:0 0 3px;padding:3px 0 3px 14px;border-left:1px solid var(--line)}
   .nav-group-menu a{min-height:39px;padding:9px 12px}
   body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:1fr;gap:12px}
   body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:auto}
@@ -2837,7 +2833,7 @@ function page({ req, title, active, body, script, bare }) {
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
-  const scriptNav = `<details class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><summary>Script</summary><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></details>`;
+  const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
   const accountNav = user
     ? `<div class="nav-account-links${active === "profile" ? " on" : ""}"><span class="nav-account-label">Cuenta</span><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div>`
     : link("/login", "Cuenta", "profile");
