@@ -2863,7 +2863,7 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
-<link rel="stylesheet" href="/assets/site-redesign.css?v=20261229">
+<link rel="stylesheet" href="/assets/site-redesign.css?v=20261230">
 <style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
