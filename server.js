@@ -2844,7 +2844,8 @@ function page({ req, title, active, body, script, bare }) {
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
-  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Información</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
+  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Acerca del bot</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
+  const infoNav = `<div class="nav-group${["changelog", "statistics"].includes(active) ? " on" : ""}"><span class="nav-group-label">📜 Información</span><div class="nav-group-menu">${link("/statistics", "Estadísticas", "statistics")}${link("/changelog", "Registro de cambios", "changelog")}<a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a></div></div>`;
   const accountNav = `<div class="nav-group${active === "profile" ? " on" : ""}"><span class="nav-group-label">👤 Cuenta</span><div class="nav-group-menu">${user ? `<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>` : `<a href="/login">Iniciar sesión</a>`}</div></div>`;
   const purchaseNav = `<div class="nav-group${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">🛒 Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
   const right = user
@@ -2875,9 +2876,7 @@ ${FONTS}
     ${botNav}
     ${accountNav}
     ${purchaseNav}
-    ${link("/changelog", "Registro de cambios", "changelog")}
-    ${link("/statistics", "Estadísticas", "statistics")}
-    <a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a>
+    ${infoNav}
   </nav>
   <div class="nav-right">${right}</div>
 </div></header>
@@ -5093,6 +5092,7 @@ app.post("/api/suggestions", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-30", title: "Información agrupada y carga de Luau", text: "Estadísticas, Registro de cambios y Discord ahora se encuentran dentro del apartado 📜 Información. El menú mantiene el desplazamiento táctil y la carga/edición de scripts admite archivos .luau además de .lua y .txt." },
     { date: "2026-12-29", title: "Cuenta y Compras por secciones", text: "Cuenta y Compras ahora siguen el mismo patrón visual que Script y Bot: cada uno tiene un nombre visible con su propio icono y sus accesos internos. Cuenta contiene Mi cuenta y Cerrar sesión; Compras reúne Planes, Comprar y Canjear." },
     { date: "2026-12-29", title: "Navegación deslizable con iconos", text: "La fila principal de apartados ahora se desplaza horizontalmente sin comprimir los enlaces cuando no hay espacio. Script y Bot tienen identificadores visuales con iconos, mientras Panel, Ofuscador, Información, Invitar y Apariencia conservan sus accesos directos." },
     { date: "2026-12-29", title: "Sección Bot y guía de comandos", text: "Bot ahora es un apartado visible de la navegación con accesos directos a Información, Invitar y Apariencia. La página muestra el avatar y nombre del bot, y añade una guía de los comandos principales de Discord, incluyendo panel, keys, whitelist, blacklist, cookiegame, logs y HWID." },
@@ -5959,7 +5959,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <div>
       <b>Configura tu primer script en 3 pasos</b>
       <div class="auth-guide-steps"><button id="authGuideStep1" class="active" onclick="setAuthGuideStep(1)">1 · Escribe</button><button id="authGuideStep2" onclick="setAuthGuideStep(2)">2 · Revisa</button><button id="authGuideStep3" onclick="setAuthGuideStep(3)">3 · Publica</button></div>
-      <span id="authGuideCopy">Escribe el nombre y pega tu código o importa un archivo .lua.</span>
+      <span id="authGuideCopy">Escribe el nombre y pega tu código o importa un archivo .lua o .luau.</span>
     </div>
     <div class="auth-guide-actions"><span id="authGuideCounter">Paso 1 de 3</span><button class="btn btn-ghost btn-sm" id="authGuideNext" onclick="stepAuthGuide(1)">Siguiente</button><button class="btn btn-ghost btn-sm" onclick="dismissAuthGuide()">Cerrar guía</button></div>
   </section>
@@ -5968,8 +5968,8 @@ app.get("/dashboard", requireAuth, (req, res) => {
   <section class="form dashboard-upload">
     <input id="scriptName" placeholder="Script name">
     <div class="file-row">
-      <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
-      <input id="fileInput" type="file" accept=".lua,.txt,text/plain">
+      <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .luau / .txt file</label>
+      <input id="fileInput" type="file" accept=".lua,.luau,.txt,text/plain">
       <span id="fileName">No file selected</span>
     </div>
     <div class="auth-editor" data-editor="scriptSource">
@@ -6029,8 +6029,8 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <input id="editName" placeholder="Script name">
     <label class="l">Source code</label>
     <div class="file-row" style="margin-bottom:10px">
-      <label class="btn btn-ghost btn-sm" for="editFileInput">Replace with file</label>
-      <input id="editFileInput" type="file" accept=".lua,.txt,text/plain">
+      <label class="btn btn-ghost btn-sm" for="editFileInput">Replace with .lua / .luau / .txt file</label>
+      <input id="editFileInput" type="file" accept=".lua,.luau,.txt,text/plain">
       <span id="editFileName">No file selected</span>
     </div>
     <div class="auth-editor auth-editor-large" data-editor="editSource">
@@ -6123,8 +6123,8 @@ function toggleAuthVoice(){var SpeechRecognition=window.SpeechRecognition||windo
 try{if(localStorage.getItem('kyperum-auth-guide')==='1'&&$('authGuide'))$('authGuide').style.display='none';}catch(error){}
 setAuthGuideStep(1);setupAuthEditor('scriptSource');setupAuthEditor('editSource');
 if($('authFind'))$('authFind').addEventListener('input',function(){findMatches(0);});
-function readFileInto(input,nameEl,onText){var file=input.files[0];if(!file)return;var name=file.name.toLowerCase();if(!name.endsWith('.lua')&&!name.endsWith('.txt')){toast('Only .lua or .txt files are allowed','err');input.value='';return;}if(file.size>MAX){toast('Maximum file size is 25MB','err');input.value='';return;}nameEl.textContent=file.name;var reader=new FileReader();reader.onload=function(event){onText(event.target.result,file.name);};reader.onerror=function(){toast('Could not read this file.','err');};reader.readAsText(file);}
-$('fileInput').addEventListener('change',function(){readFileInto(this,$('fileName'),function(text,name){setEditorValue('scriptSource',text,true);$('scriptName').value=name.replace(/\.(lua|txt)$/i,'');});});
+function readFileInto(input,nameEl,onText){var file=input.files[0];if(!file)return;var name=file.name.toLowerCase();if(!name.endsWith('.lua')&&!name.endsWith('.luau')&&!name.endsWith('.txt')){toast('Only .lua, .luau or .txt files are allowed','err');input.value='';return;}if(file.size>MAX){toast('Maximum file size is 25MB','err');input.value='';return;}nameEl.textContent=file.name;var reader=new FileReader();reader.onload=function(event){onText(event.target.result,file.name);};reader.onerror=function(){toast('Could not read this file.','err');};reader.readAsText(file);}
+$('fileInput').addEventListener('change',function(){readFileInto(this,$('fileName'),function(text,name){setEditorValue('scriptSource',text,true);$('scriptName').value=name.replace(/\.(luau|lua|txt)$/i,'');});});
 $('editFileInput').addEventListener('change',function(){readFileInto(this,$('editFileName'),function(text){setEditorValue('editSource',text,true);});});
 function toggleMenu(id){
   document.querySelectorAll('.menu').forEach(function(m){if(m.id!=='menu-'+id)m.classList.remove('show');});
