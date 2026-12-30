@@ -625,7 +625,7 @@ const createExtras = function createExtras(ctx) {
   const {
     CONFIG, OWNER_ID, internalHeaders,
     readKeys, writeKeys, readConfig,
-    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
+    hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, findPanelForScriptInGuild, scriptHasPanel,
     generateKey, parseDuration, formatDuration, describeAxiosError
   } = ctx;
 
@@ -704,7 +704,7 @@ const createExtras = function createExtras(ctx) {
     }
 
     // Script MUST have a panel set up
-    const panelInfo = findPanelForScript(scriptId);
+    const panelInfo = findPanelForScriptInGuild(interaction.guildId, scriptId);
     if (!panelInfo || !panelInfo.channelId) {
       return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/panel\` for this script first before whitelisting.`;
     }
@@ -730,7 +730,7 @@ const createExtras = function createExtras(ctx) {
     // The message itself is posted in the channel where the command was run.
     const panelMention = `<#${panelInfo.channelId}>`;
     const formatWhitelistMessage = (mention) =>
-      `${mention}\nYou have been whitelisted for **${scriptInfo.name}**!\nYou can access the script via this message --> ${panelMention}`;
+      `${mention} You have been whitelisted!\nYou can access the script via this message --> ${panelMention}`;
 
     if (targetType === "user") {
       if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
@@ -1061,7 +1061,7 @@ const createExtras = function createExtras(ctx) {
 const extras = createExtras({
   CONFIG, OWNER_ID, internalHeaders,
   readKeys, writeKeys, readConfig,
-  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, scriptHasPanel,
+  hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript, findPanelForScriptInGuild, scriptHasPanel,
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
 
