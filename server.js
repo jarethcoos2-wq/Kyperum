@@ -2841,7 +2841,7 @@ function page({ req, title, active, body, script, bare }) {
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
   const accountNav = user
-    ? `<div class="nav-account-links${active === "profile" ? " on" : ""}"><span class="nav-account-label">Cuenta</span><a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a></div>`
+    ? `${link("/profile", "Cuenta", "profile")}<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>`
     : link("/login", "Cuenta", "profile");
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
