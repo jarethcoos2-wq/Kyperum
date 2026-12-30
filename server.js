@@ -2509,6 +2509,10 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .nav-account-links a{min-height:36px;padding:8px 11px;font-size:12px}
 .nav-account-links a:last-child{color:var(--mute)}
 .nav-account-links a:last-child:hover{color:var(--bad)}
+.nav-group{display:flex;align-items:center;gap:2px;padding:0;border:0}
+.nav-group-menu{display:flex;align-items:center;gap:2px}
+.nav-account-links{display:flex;align-items:center;gap:2px;margin:0;padding:0;border:0}
+.nav-account-label{padding:8px 7px 8px 11px}
 .nav-links a::before{display:inline-grid;place-items:center;width:16px;color:var(--gold);font-size:14px;line-height:1;opacity:.72}
 .nav-links a[href="/"]::before{content:"⌂"}.nav-links a[href="/dashboard"]::before{content:"▦"}.nav-links a[href="/appearance"]::before{content:"◉"}.nav-links a[href="/obf"]::before{content:"◇"}.nav-links a[href="/pricing"]::before{content:"◈"}.nav-links a[href="/changelog"]::before{content:"◷"}.nav-links a[href="/statistics"]::before{content:"▥"}.nav-links a[href="/redeem"]::before{content:"↳"}.nav-links a[href="/profile"]::before{content:"○"}
 .nav-links a:hover{transform:none;background:rgba(255,255,255,.045);color:var(--ink)}
@@ -2754,6 +2758,8 @@ body[data-view="pricing"] .pricing-note{margin:14px 0 0;padding:11px 14px;border
   .nav-group-label{padding:6px 12px 3px}
   .nav-group-menu{display:grid;margin:0 0 3px;padding:3px 0 3px 14px;border-left:1px solid var(--line)}
   .nav-group-menu a{min-height:39px;padding:9px 12px}
+  .nav-account-links{display:grid;margin-top:2px;padding-top:12px;border-top:1px solid var(--line)}
+  .nav-account-label{padding:7px 11px 2px}
   body[data-view="pricing"] .pricing-plan-board .plans{grid-template-columns:1fr;gap:12px}
   body[data-view="pricing"] .pricing-plan-board .plan-plus{grid-column:auto}
   body[data-view="pricing"] .pricing-plan-board .plan{padding:22px 19px}
