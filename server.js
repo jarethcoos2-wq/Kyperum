@@ -2513,6 +2513,9 @@ html[dir="rtl"] .nav{left:auto;right:auto}
 .nav-group-menu{display:flex;align-items:center;gap:2px}
 .nav-account-links{display:flex;align-items:center;gap:2px;margin:0;padding:0;border:0}
 .nav-account-label{padding:8px 7px 8px 11px}
+.bot-command-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.bot-command-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.bot-command-grid{grid-template-columns:1fr}}
 .nav-links a::before{display:inline-grid;place-items:center;width:16px;color:var(--gold);font-size:14px;line-height:1;opacity:.72}
 .nav-links a[href="/"]::before{content:"⌂"}.nav-links a[href="/dashboard"]::before{content:"▦"}.nav-links a[href="/appearance"]::before{content:"◉"}.nav-links a[href="/obf"]::before{content:"◇"}.nav-links a[href="/pricing"]::before{content:"◈"}.nav-links a[href="/changelog"]::before{content:"◷"}.nav-links a[href="/statistics"]::before{content:"▥"}.nav-links a[href="/redeem"]::before{content:"↳"}.nav-links a[href="/profile"]::before{content:"○"}
 .nav-links a:hover{transform:none;background:rgba(255,255,255,.045);color:var(--ink)}
@@ -2840,6 +2843,7 @@ function page({ req, title, active, body, script, bare }) {
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
+  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">Bot</span><div class="nav-group-menu"><a href="/bot">Información</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
   const accountNav = user
     ? `${link("/profile", "Cuenta", "profile")}<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>`
     : link("/login", "Cuenta", "profile");
@@ -2869,8 +2873,7 @@ ${FONTS}
     ${link("/", "Inicio", "home")}
     ${scriptNav}
     ${accountNav}
-    ${link("/bot", "Bot", "bot")}
-    ${link("/appearance", "Apariencia", "appearance")}
+    ${botNav}
     ${link("/pricing", "Plan", "pricing")}
     ${link("/changelog", "Registro de cambios", "changelog")}
     ${link("/pricing#buy", "Compra", "purchase")}
@@ -5092,6 +5095,7 @@ app.post("/api/suggestions", async (req, res) => {
 
 app.get("/changelog", (req, res) => {
   const entries = [
+    { date: "2026-12-29", title: "Sección Bot y guía de comandos", text: "Bot ahora es un apartado visible de la navegación con accesos directos a Información, Invitar y Apariencia. La página muestra el avatar y nombre del bot, y añade una guía de los comandos principales de Discord, incluyendo panel, keys, whitelist, blacklist, cookiegame, logs y HWID." },
     { date: "2026-12-29", title: "Navegación abierta y planes corregidos", text: "Ahora Inicio, Script, Panel, Ofuscador, Cuenta, Mi cuenta y Cerrar sesión permanecen visibles sin menús desplegables ni pasos adicionales. Panel y Ofuscador quedaron agrupados dentro de Script, Cuenta se alineó en la misma fila que el resto de la navegación y se ajustó la visualización responsive de los planes y precios." },
     { date: "2026-12-29", title: "Nueva entrada, navegación y sugerencias a Discord", text: "Se reorganizó la navegación en el orden solicitado, se separaron Bot y Apariencia, y la entrada se rediseñó con un workspace visual nuevo. Compra enlaza al bloque de compra existente; se añadió un formulario con validación y límites anti-spam que entrega las sugerencias al canal oficial de Discord." },
     { date: "2026-12-29", title: "Mercury integrado en scripts y color de cuenta", text: "Mercury ya puede seleccionarse al crear o editar scripts con los niveles Mínimo, Estándar y Máximo (recomendado). Se añadió el color personalizable de la web en Cuenta/Perfil, aplicado a los acentos de la interfaz; la personalización del embed del panel continúa disponible desde Bot identity." },
@@ -5126,6 +5130,20 @@ app.get("/bot", (req, res) => {
   const bot = getBotCatalog()[0];
   const serverCount = getBotServerCount(bot.id).toLocaleString("es-ES");
   const appearanceTarget = req.session?.user ? "/appearance" : "/login";
+  const botCommands = [
+    ["/panel", "Publica el panel de funciones en un canal para que las personas puedan obtener el loader, consultar estadísticas y gestionar su acceso."],
+    ["/rolebuyer", "Configura el rol que recibirán las personas compradoras o autorizadas en tu servidor."],
+    ["/generate-key", "Genera una o varias keys con duración permanente o con unidades como 1m, 1h, 1d, 1mo y 1y."],
+    ["/whitelist", "Concede acceso a un usuario o rol para un script durante la duración que elijas."],
+    ["/unwhitelist", "Retira el acceso de un usuario a un script seleccionado."],
+    ["/blacklist", "Bloquea a un usuario del sistema y registra opcionalmente el motivo del bloqueo."],
+    ["/cookiegame", "Crea un juego de galleta para entregar acceso directo a un script sin key al ganador."],
+    ["/logs", "Crea o reutiliza el canal de registros y publica allí los eventos de ejecución del sistema."],
+    ["/resethwid", "Restablece el HWID de un usuario cuando necesite vincular el acceso a otro dispositivo."],
+    ["/cooldownhwid", "Configura el tiempo de espera para volver a restablecer un HWID por script."],
+    ["/deletescript", "Elimina un script del panel cuando ya no quieras mantenerlo disponible."],
+    ["/checkconnection", "Comprueba la conexión entre el bot de Discord y la API de Veryumauth."]
+  ];
   const body = `<main class="wrap">
     <section class="bot-hero">
       <div><span class="v-eyebrow"><i></i> BOT DE DISCORD · VERYUMAUTH</span>
@@ -5138,6 +5156,7 @@ app.get("/bot", (req, res) => {
     <section class="landing-section" style="border-top:0;padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">UNA INTEGRACIÓN, DOS ESPACIOS</span><h2>Operación y apariencia, cada una en su lugar.</h2><p>El bot maneja las acciones y permisos de Discord. Las opciones visuales de nombre, imagen y descripción viven en la página Apariencia y se aplican al servidor que elijas.</p></div>
       <div class="bot-facts"><article><b>Gestión desde Discord</b><p>Publica paneles y administra acceso con comandos del bot.</p></article><article><b>Personalización visual</b><p>Configura los elementos visuales desde Apariencia; son independientes del embed del panel.</p></article><article><b>Alcance del bot</b><p>Actualmente registrado en ${serverCount} servidor(es), según el último dato recibido.</p></article></div>
     </section>
+    <section class="landing-section" style="padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">COMANDOS PRINCIPALES</span><h2>Qué puedes hacer desde Discord.</h2><p>Los permisos y el plan de la cuenta determinan qué comandos puede ejecutar cada persona.</p></div><div class="bot-command-grid">${botCommands.map(([command, description]) => `<article class="box" style="padding:20px"><code style="display:inline-block;margin-bottom:10px;color:var(--gold);font-size:13px">${command}</code><p style="margin:0;color:var(--mute);font-size:13px;line-height:1.65">${description}</p></article>`).join("")}</div></section>
   </main>`;
   res.send(page({ req, title: "Bot • Veryumauth", active: "bot", body }));
 });
