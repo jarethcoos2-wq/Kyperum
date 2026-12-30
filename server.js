@@ -2843,11 +2843,11 @@ function page({ req, title, active, body, script, bare }) {
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
-  const scriptNav = `<div class="nav-group${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
-  const botNav = `<div class="nav-group${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Acerca del bot</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
-  const infoNav = `<div class="nav-group${["changelog", "statistics"].includes(active) ? " on" : ""}"><span class="nav-group-label">📜 Información</span><div class="nav-group-menu">${link("/statistics", "Estadísticas", "statistics")}${link("/changelog", "Registro de cambios", "changelog")}<a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a></div></div>`;
-  const accountNav = `<div class="nav-group${active === "profile" ? " on" : ""}"><span class="nav-group-label">👤 Cuenta</span><div class="nav-group-menu">${user ? `<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>` : `<a href="/login">Iniciar sesión</a>`}</div></div>`;
-  const purchaseNav = `<div class="nav-group${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">🛒 Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
+  const scriptNav = `<div class="nav-group nav-group--script${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
+  const botNav = `<div class="nav-group nav-group--bot${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Acerca del bot</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
+  const infoNav = `<div class="nav-group nav-group--info${["changelog", "statistics"].includes(active) ? " on" : ""}"><span class="nav-group-label">📜 Información</span><div class="nav-group-menu">${link("/statistics", "Estadísticas", "statistics")}${link("/changelog", "Registro de cambios", "changelog")}<a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a></div></div>`;
+  const accountNav = `<div class="nav-group nav-group--account${active === "profile" ? " on" : ""}"><span class="nav-group-label">👤 Cuenta</span><div class="nav-group-menu">${user ? `<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>` : `<a href="/login">Iniciar sesión</a>`}</div></div>`;
+  const purchaseNav = `<div class="nav-group nav-group--purchase${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">🛒 Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
@@ -2863,7 +2863,7 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
-<link rel="stylesheet" href="/assets/site-redesign.css?v=20261230">
+<link rel="stylesheet" href="/assets/site-redesign.css?v=20261230b">
 <style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
