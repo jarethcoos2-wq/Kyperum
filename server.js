@@ -50,6 +50,8 @@ const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "https://cdn.discordapp.com/emb
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
 const SUGGESTION_CHANNEL_ID = "1587667934736683110";
 const SUGGESTION_GUILD_ID = "1584630341006532669";
+const CUSTOM_REQUEST_CHANNEL_ID = "1588666038063726672";
+const CUSTOM_REQUEST_GUILD_ID = "1584630341006532669";
 const suggestionRateLimits = new Map();
 
 /** Catalog containing the single Discord bot used by the website */
@@ -3035,19 +3037,27 @@ function planCards(currentUser) {
     </ul>
     ${premBtn}
   </div>
-  <div class="plan plan-custom" style="border-color:rgba(183,255,71,.45)">
-    <div class="plan-heading"><span class="plan-icon">✦</span><div><span class="plan-kicker">A TU GUSTO</span><h3>Custom</h3></div><span class="plan-ribbon">OWNER CONFIGURED</span></div>
-    <div class="price"><div class="price-free-line"><strong>Custom</strong><small>por solicitud</small></div><span class="price-caption">El dueño configura tu acceso.</span></div>
-    <div class="note">Un plan adaptado a lo que necesitas.</div>
-    <ul><li>✓ Sin límites de scripts, ofuscaciones ni keys</li><li>✓ Todas las funciones de Premium or Plus</li><li>✓ Lo configura el dueño para ti</li></ul>
-    <form id="customPlanForm" class="stack" style="margin-top:14px">
-      <label>Script<input name="scripts" type="number" min="1" max="999999" required placeholder="Número de scripts"></label>
-      <label>Ofuscaciones<input name="obf" type="number" min="1" max="999999" required placeholder="Número de ofuscaciones"></label>
-      <label>Paneles<input name="panels" type="number" min="1" max="999999" required placeholder="Número de paneles"></label>
-      <label>Cómo desearía pagar<select name="payment"><option value="Brainrot" selected>Brainrot</option><option value="Tranferencia">Tranferencia</option><option value="otro">otro</option></select></label>
-      <label>Tu contacto<input name="contact" maxlength="120" required placeholder="Usuario o ID de Discord"></label>
-      <button class="btn btn-gold btn-block" type="submit">Pedir Plan</button><p id="customPlanStatus" class="price-caption" aria-live="polite"></p>
-    </form>
+  <style>.custom-plan-modal{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:20px}.custom-plan-modal[hidden]{display:none}.custom-plan-backdrop{position:absolute;inset:0;background:rgba(3,8,7,.78);backdrop-filter:blur(8px)}.custom-plan-dialog{position:relative;width:min(560px,100%);max-height:calc(100dvh - 40px);overflow:auto;padding:30px;border:1px solid rgba(183,255,71,.35);border-radius:24px;background:linear-gradient(145deg,#18231e,#0e1513);box-shadow:0 30px 90px rgba(0,0,0,.5)}.custom-plan-dialog h3{margin:8px 0;color:#f2fff5;font-size:26px}.custom-plan-dialog>p{margin:0 0 22px;color:var(--mute)}.custom-plan-close{position:absolute;right:16px;top:12px;border:0;background:transparent;color:var(--mute);font-size:30px;line-height:1;cursor:pointer}.custom-plan-form{display:grid;gap:14px}.custom-plan-form label{display:grid;gap:7px;color:#ccebd4;font-size:13px;font-weight:600}.custom-plan-form input,.custom-plan-form select{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid rgba(183,255,71,.2);border-radius:12px;background:#0b1210;color:#f2fff5;font:inherit;outline:none}.custom-plan-form input:focus,.custom-plan-form select:focus{border-color:#b7ff47;box-shadow:0 0 0 3px rgba(183,255,71,.1)}.custom-plan-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.custom-plan-status{min-height:20px;margin:0;color:#b7ff47;font-size:13px}@media(max-width:600px){.custom-plan-dialog{padding:24px 18px;border-radius:18px}.custom-plan-fields{grid-template-columns:1fr}.custom-plan-dialog h3{font-size:22px}}</style>
+  <div class="plan plan-custom" style="position:relative;overflow:hidden;border:1px solid rgba(183,255,71,.5);background:linear-gradient(145deg,rgba(183,255,71,.12),rgba(18,25,24,.96) 42%,rgba(18,25,24,.98));box-shadow:0 18px 50px rgba(183,255,71,.08)">
+    <div style="position:absolute;inset:0 auto auto 0;width:100%;height:3px;background:linear-gradient(90deg,#b7ff47,rgba(183,255,71,0))"></div>
+    <div class="plan-heading"><span class="plan-icon" style="color:#b7ff47">✦</span><div><span class="plan-kicker" style="color:#b7ff47">A TU GUSTO</span><h3>Custom</h3></div><span class="plan-ribbon" style="background:rgba(183,255,71,.14);color:#b7ff47">OWNER CONFIGURED</span></div>
+    <div class="price"><div class="price-free-line"><strong>Custom</strong><small>por solicitud</small></div><span class="price-caption">Diseñado según tus necesidades.</span></div>
+    <div class="note">Tú eliges la capacidad; el dueño revisa y configura tu acceso.</div>
+    <ul><li>✓ Límites personalizados para tu proyecto</li><li>✓ Funciones de Premium y Premium Plus</li><li>✓ Configuración directa por el dueño</li></ul>
+    <button class="btn btn-gold btn-block" type="button" onclick="openCustomPlan()" style="margin-top:14px">Pedir Plan</button>
+  </div>
+  <div id="customPlanModal" class="custom-plan-modal" hidden role="dialog" aria-modal="true" aria-labelledby="customPlanTitle">
+    <div class="custom-plan-backdrop" onclick="closeCustomPlan()"></div>
+    <div class="custom-plan-dialog">
+      <button class="custom-plan-close" type="button" onclick="closeCustomPlan()" aria-label="Cerrar">×</button>
+      <span class="plan-kicker" style="color:#b7ff47">PLAN PERSONALIZADO</span><h3 id="customPlanTitle">Configura tu solicitud Custom</h3><p>Indica los límites que necesitas y cómo podemos contactarte.</p>
+      <form id="customPlanForm" class="custom-plan-form">
+        <div class="custom-plan-fields"><label>Scripts<input name="scripts" type="number" min="1" max="999999" required placeholder="Ej. 25"></label><label>Ofuscaciones<input name="obf" type="number" min="1" max="999999" required placeholder="Ej. 25"></label><label>Paneles<input name="panels" type="number" min="1" max="999999" required placeholder="Ej. 25"></label></div>
+        <label>Cómo desearía pagar<select name="payment"><option value="Brainrot" selected>Brainrot</option><option value="Tranferencia">Tranferencia</option><option value="otro">Otro</option></select></label>
+        <label>Tu nombre o ID de Discord<input name="contact" maxlength="120" required placeholder="Ej. usuario o 123456789012345678"></label>
+        <button class="btn btn-gold btn-block" type="submit">Enviar solicitud</button><p id="customPlanStatus" class="custom-plan-status" aria-live="polite"></p>
+      </form>
+    </div>
   </div>
 </div>`;
 }
@@ -5156,7 +5166,9 @@ app.post("/api/custom-request", async (req, res) => {
   if (!token) return res.status(503).json({ error: "El envío no está disponible ahora." });
   try {
     const user = req.session?.user; const author = user ? `${user.username || "Usuario"} · ID ${user.id}` : "Visitante";
-    await axios.post(`https://discord.com/api/v10/channels/${SUGGESTION_CHANNEL_ID}/messages`, { embeds: [{ title: "Nueva solicitud de plan Custom", color: 0xb7ff47, fields: [{ name: "Scripts", value: String(scripts), inline: true }, { name: "Ofuscaciones", value: String(obf), inline: true }, { name: "Paneles", value: String(panels), inline: true }, { name: "Pago", value: payment, inline: true }, { name: "Contacto", value: contact }, { name: "Usuario web", value: author }], timestamp: new Date().toISOString(), footer: { text: "Veryumauth · Custom" } }], allowed_mentions: { parse: [] } }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
+    const channel = await axios.get(`https://discord.com/api/v10/channels/${CUSTOM_REQUEST_CHANNEL_ID}`, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
+    if (String(channel.data?.guild_id || "") !== CUSTOM_REQUEST_GUILD_ID) return res.status(503).json({ error: "El canal de solicitudes no está disponible." });
+    await axios.post(`https://discord.com/api/v10/channels/${CUSTOM_REQUEST_CHANNEL_ID}/messages`, { embeds: [{ title: "Nueva solicitud de plan Custom", color: 0xb7ff47, fields: [{ name: "Scripts", value: String(scripts), inline: true }, { name: "Ofuscaciones", value: String(obf), inline: true }, { name: "Paneles", value: String(panels), inline: true }, { name: "Pago", value: payment, inline: true }, { name: "Contacto", value: contact }, { name: "Usuario web", value: author }], timestamp: new Date().toISOString(), footer: { text: "Veryumauth · Custom" } }], allowed_mentions: { parse: [] } }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
     res.json({ ok: true });
   } catch (err) { console.warn("Custom request delivery failed:", err.response?.status || err.message); res.status(502).json({ error: "No se pudo enviar ahora. Usa el Discord oficial." }); }
 });
@@ -5452,7 +5464,7 @@ app.get("/pricing", (req, res) => {
     </div>
   </div>
 </main>`;
-  const script = `(()=>{const f=document.getElementById('customPlanForm');if(!f)return;const b=f.querySelector('button');const st=document.getElementById('customPlanStatus');f.addEventListener('submit',async e=>{e.preventDefault();b.disabled=true;st.textContent='Enviando solicitud…';const data=Object.fromEntries(new FormData(f));try{const r=await fetch('/api/custom-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudo enviar');f.reset();st.textContent='Solicitud enviada al equipo. Te contactaremos por Discord.';}catch(err){st.textContent=err.message;}finally{b.disabled=false;}});})();`;
+  const script = `window.openCustomPlan=()=>{const m=document.getElementById('customPlanModal');m.hidden=false;document.body.style.overflow='hidden';setTimeout(()=>m.querySelector('input')?.focus(),20)};window.closeCustomPlan=()=>{const m=document.getElementById('customPlanModal');m.hidden=true;document.body.style.overflow=''};(()=>{const f=document.getElementById('customPlanForm');if(!f)return;const b=f.querySelector('button[type=submit]');const st=document.getElementById('customPlanStatus');f.addEventListener('submit',async e=>{e.preventDefault();b.disabled=true;st.textContent='Enviando solicitud…';const data=Object.fromEntries(new FormData(f));try{const r=await fetch('/api/custom-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudo enviar');f.reset();st.textContent='Solicitud enviada. El equipo la revisará en Discord.';}catch(err){st.textContent=err.message||'No se pudo enviar.';}finally{b.disabled=false;}});})();`;
   res.send(page({ req, title: "Veryumauth — Pricing", active: "pricing", body, script }));
 });
 
