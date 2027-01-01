@@ -470,7 +470,18 @@ function getUserPlan(userId) {
   const entry = getPlanEntry(userId);
   if (!entry) return null;
   const plan = String(entry.plan || "premium").toLowerCase();
+  if (plan === "custom") return "custom";
   return plan === "ultra" ? "ultra" : "premium";
+}
+function getCustomLimits(userId) {
+  const entry = getPlanEntry(userId);
+  const raw = entry && entry.customLimits;
+  if (!raw) return { scripts: SCRIPT_LIMIT.free, panels: PANEL_LIMIT.free, obf: OBF_LIMIT.free };
+  return {
+    scripts: Math.max(1, Math.floor(Number(raw.scripts) || 0)),
+    panels: Math.max(1, Math.floor(Number(raw.panels) || 0)),
+    obf: Math.max(1, Math.floor(Number(raw.obf) || 0)),
+  };
 }
 function isPremium(userId) {
   return getUserPlan(userId) != null;
@@ -480,12 +491,14 @@ function isUltra(userId) {
 }
 function scriptLimitFor(userId) {
   const plan = getUserPlan(userId);
+  if (plan === "custom") return getCustomLimits(userId).scripts;
   if (plan === "ultra") return SCRIPT_LIMIT.ultra;
   if (plan === "premium") return SCRIPT_LIMIT.premium;
   return SCRIPT_LIMIT.free;
 }
 function panelLimitFor(userId) {
   const plan = getUserPlan(userId);
+  if (plan === "custom") return getCustomLimits(userId).panels;
   if (plan === "ultra") return PANEL_LIMIT.ultra;
   if (plan === "premium") return PANEL_LIMIT.premium;
   return PANEL_LIMIT.free;
@@ -494,12 +507,14 @@ function readObfUsage() { return readJSON(OBF_USAGE_FILE, {}); }
 function writeObfUsage(data) { return writeJSON(OBF_USAGE_FILE, data); }
 function obfLimitFor(userId) {
   const plan = getUserPlan(userId);
+  if (plan === "custom") return getCustomLimits(userId).obf;
   if (plan === "ultra") return OBF_LIMIT.ultra;
   if (plan === "premium") return OBF_LIMIT.premium;
   return OBF_LIMIT.free;
 }
 function planLabel(userId) {
   const plan = getUserPlan(userId);
+  if (plan === "custom") return "Custom";
   if (plan === "ultra") return "Premium Plus";
   if (plan === "premium") return "Premium";
   return "Free";
@@ -3020,6 +3035,20 @@ function planCards(currentUser) {
     </ul>
     ${premBtn}
   </div>
+  <div class="plan plan-custom" style="border-color:rgba(183,255,71,.45)">
+    <div class="plan-heading"><span class="plan-icon">✦</span><div><span class="plan-kicker">A TU GUSTO</span><h3>Custom</h3></div><span class="plan-ribbon">OWNER CONFIGURED</span></div>
+    <div class="price"><div class="price-free-line"><strong>Custom</strong><small>por solicitud</small></div><span class="price-caption">El dueño configura tu acceso.</span></div>
+    <div class="note">Un plan adaptado a lo que necesitas.</div>
+    <ul><li>✓ Sin límites de scripts, ofuscaciones ni keys</li><li>✓ Todas las funciones de Premium or Plus</li><li>✓ Lo configura el dueño para ti</li></ul>
+    <form id="customPlanForm" class="stack" style="margin-top:14px">
+      <label>Script<input name="scripts" type="number" min="1" max="999999" required placeholder="Número de scripts"></label>
+      <label>Ofuscaciones<input name="obf" type="number" min="1" max="999999" required placeholder="Número de ofuscaciones"></label>
+      <label>Paneles<input name="panels" type="number" min="1" max="999999" required placeholder="Número de paneles"></label>
+      <label>Cómo desearía pagar<select name="payment"><option value="Brainrot" selected>Brainrot</option><option value="Tranferencia">Tranferencia</option><option value="otro">otro</option></select></label>
+      <label>Tu contacto<input name="contact" maxlength="120" required placeholder="Usuario o ID de Discord"></label>
+      <button class="btn btn-gold btn-block" type="submit">Pedir Plan</button><p id="customPlanStatus" class="price-caption" aria-live="polite"></p>
+    </form>
+  </div>
 </div>`;
 }
 
@@ -4030,6 +4059,7 @@ app.get("/api/premium/status", requireInternalSecret, (req, res) => {
     plan: getUserPlan(userId) || "free",
     expiry: entry?.expiry || null,
     since: entry?.since || null,
+    customLimits: entry?.customLimits || null,
   });
 });
 
@@ -4149,7 +4179,7 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   const prevPlan = existing && (!existing.expiry || new Date(existing.expiry) > new Date())
     ? String(existing.plan || "premium").toLowerCase()
     : null;
-  const finalPlan = (prevPlan === "ultra" || plan === "ultra") ? "ultra" : plan;
+  const finalPlan = prevPlan === "custom" ? "custom" : ((prevPlan === "ultra" || plan === "ultra") ? "ultra" : plan);
 
   p[userId] = {
     plan: finalPlan,
@@ -5035,6 +5065,18 @@ app.delete("/api/admin/premiumkeys/:key", isAdmin, (req, res) => {
   res.json({ success: true, revokedUserId: entry.redeemedBy || null });
 });
 
+app.post("/api/admin/custom/grant", isAdmin, (req, res) => {
+  const userId = String(req.body.userId || "").trim();
+  if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
+  const scripts = Number(req.body.scripts), obf = Number(req.body.obf), panels = Number(req.body.panels);
+  if (![scripts, obf, panels].every(n => Number.isInteger(n) && n >= 1 && n <= 999999)) return res.status(400).json({ error: "Los límites deben ser enteros entre 1 y 999999" });
+  const durationMs = parseAdminDuration(req.body.duration);
+  if (Number.isNaN(durationMs) || (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 60000))) return res.status(400).json({ error: "Duración inválida. Usa 1m, 1h, 1d, 1mo, 1y o lifetime" });
+  const p = readPremium();
+  p[userId] = { plan: "custom", customLimits: { scripts, obf, panels }, expiry: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString(), since: p[userId]?.since || new Date().toISOString(), updatedAt: new Date().toISOString(), via: "admin", grantedBy: ADMIN_USER_ID };
+  writePremium(p); res.json({ success: true, userId, plan: "custom", customLimits: p[userId].customLimits, expiry: p[userId].expiry });
+});
+
 app.post("/api/admin/access/grant", isAdmin, (req, res) => {
   const userId = String(req.body.userId || "").trim();
   if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
@@ -5097,6 +5139,26 @@ app.get("/api/public/statistics", async (req, res) => {
     console.error("Public statistics query failed:", err.message);
     return res.status(503).json({ error: "Statistics temporarily unavailable" });
   }
+});
+
+app.post("/api/custom-request", async (req, res) => {
+  const scripts = Number(req.body?.scripts), obf = Number(req.body?.obf), panels = Number(req.body?.panels);
+  const payment = String(req.body?.payment || "").trim();
+  const contact = String(req.body?.contact || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ");
+  if (![scripts, obf, panels].every(n => Number.isInteger(n) && n >= 1 && n <= 999999)) return res.status(400).json({ error: "Los límites deben ser números enteros entre 1 y 999999." });
+  if (!["Brainrot", "Tranferencia", "otro"].includes(payment)) return res.status(400).json({ error: "Método de pago no válido." });
+  if (contact.length < 2 || contact.length > 120) return res.status(400).json({ error: "Indica un contacto de Discord válido." });
+  const rateKey = req.session?.user?.id ? `custom:${req.session.user.id}` : `custom:${req.ip || "unknown"}`;
+  const now = Date.now(); const previous = suggestionRateLimits.get(rateKey);
+  if (previous && previous.resetAt > now && previous.count >= 2) return res.status(429).json({ error: "Ya enviaste varias solicitudes. Inténtalo más tarde." });
+  suggestionRateLimits.set(rateKey, { count: (previous?.resetAt > now ? previous.count : 0) + 1, resetAt: previous?.resetAt > now ? previous.resetAt : now + 15 * 60 * 1000 });
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || process.env.DISCORD_BOT_TOKEN;
+  if (!token) return res.status(503).json({ error: "El envío no está disponible ahora." });
+  try {
+    const user = req.session?.user; const author = user ? `${user.username || "Usuario"} · ID ${user.id}` : "Visitante";
+    await axios.post(`https://discord.com/api/v10/channels/${SUGGESTION_CHANNEL_ID}/messages`, { embeds: [{ title: "Nueva solicitud de plan Custom", color: 0xb7ff47, fields: [{ name: "Scripts", value: String(scripts), inline: true }, { name: "Ofuscaciones", value: String(obf), inline: true }, { name: "Paneles", value: String(panels), inline: true }, { name: "Pago", value: payment, inline: true }, { name: "Contacto", value: contact }, { name: "Usuario web", value: author }], timestamp: new Date().toISOString(), footer: { text: "Veryumauth · Custom" } }], allowed_mentions: { parse: [] } }, { headers: { Authorization: `Bot ${token}` }, timeout: 8000 });
+    res.json({ ok: true });
+  } catch (err) { console.warn("Custom request delivery failed:", err.response?.status || err.message); res.status(502).json({ error: "No se pudo enviar ahora. Usa el Discord oficial." }); }
 });
 
 app.post("/api/suggestions", async (req, res) => {
@@ -5390,7 +5452,8 @@ app.get("/pricing", (req, res) => {
     </div>
   </div>
 </main>`;
-  res.send(page({ req, title: "Veryumauth — Pricing", active: "pricing", body }));
+  const script = `(()=>{const f=document.getElementById('customPlanForm');if(!f)return;const b=f.querySelector('button');const st=document.getElementById('customPlanStatus');f.addEventListener('submit',async e=>{e.preventDefault();b.disabled=true;st.textContent='Enviando solicitud…';const data=Object.fromEntries(new FormData(f));try{const r=await fetch('/api/custom-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudo enviar');f.reset();st.textContent='Solicitud enviada al equipo. Te contactaremos por Discord.';}catch(err){st.textContent=err.message;}finally{b.disabled=false;}});})();`;
+  res.send(page({ req, title: "Veryumauth — Pricing", active: "pricing", body, script }));
 });
 
 // ==================== REDEEM ====================
@@ -6520,6 +6583,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     <section class="admin-grid">
       <div class="box"><h3>Generar Key Premium / Premium Plus</h3><div class="admin-form"><select id="keyPlan"><option value="premium">Premium</option><option value="ultra">Premium Plus</option></select><input id="keyDuration" value="30d" placeholder="30d, 12h o lifetime"><input id="keyAmount" type="number" min="1" max="50" value="1" placeholder="Cantidad"><button class="btn btn-gold" onclick="createKeys()">Generar keys</button></div><pre id="keyOutput" class="code" style="display:none"></pre></div>
       <div class="box"><h3>Revocar key</h3><p>Elimina una key. Si ya fue usada, también retira el acceso Premium/Premium Plus vinculado.</p><div class="admin-form"><input id="revokeKey" placeholder="VERYUMAUTH-XXXXXX-XXXXXX-XXXXXX"><button class="btn btn-ghost" onclick="revokeKey()">Revocar</button></div></div>
+      <div class="box"><h3>Custom</h3><p>Asigna límites personalizados y una duración al usuario seleccionado.</p><div class="admin-form"><input id="customUser" list="userList" placeholder="ID de Discord"><input id="customScripts" type="number" min="1" max="999999" value="25" placeholder="Scripts"><input id="customObf" type="number" min="1" max="999999" value="25" placeholder="Ofuscaciones"><input id="customPanels" type="number" min="1" max="999999" value="25" placeholder="Paneles"><input id="customDuration" value="30d" placeholder="1m, 1h, 1d, 1mo, 1y o lifetime"><button class="btn btn-gold" onclick="grantCustom()">Asignar Custom</button></div></div>
       <div class="box"><h3>Dar acceso sin key</h3><p>Puedes escribir un ID de Discord o elegir un usuario que ya inició sesión en la web.</p><div class="admin-form"><input id="grantUser" list="userList" placeholder="ID de Discord"><datalist id="userList"></datalist><select id="grantPlan"><option value="premium">Premium</option><option value="ultra">Premium Plus</option></select><input id="grantDuration" value="30d" placeholder="30d o lifetime"><button class="btn btn-gold" onclick="grantAccess()">Dar acceso</button></div></div>
       <div class="box"><h3>Quitar acceso sin key</h3><div class="admin-form"><input id="revokeUser" list="userList" placeholder="ID de Discord"><button class="btn btn-ghost" onclick="revokeAccess()">Quitar acceso</button></div></div>
       <div class="box"><h3>⛔ Ban global web</h3><p>Bloquea la web, paneles, keys, loaders y HWID. Esta acción se gestiona desde la web y no crea comandos de Discord.</p><div class="admin-form"><input id="banUser" list="userList" placeholder="ID de Discord"><input id="banDuration" value="7d" placeholder="10m, 2h, 7d, 1mo, 1y o permanent"><input id="banReason" maxlength="500" placeholder="Motivo (opcional)"><button class="btn btn-gold" onclick="banUser()">Banear</button></div></div>
@@ -6534,6 +6598,7 @@ async function adminFetch(url, options){const r=await fetch(url,options||{});con
 (async function(){try{const users=await adminFetch('/api/admin/users');document.getElementById('userList').innerHTML=users.map(u=>'<option value="'+u.id+'">'+u.username+' ('+u.id+')</option>').join('')}catch(e){}})();
 async function createKeys(){try{const d=await adminFetch('/api/admin/premiumkeys/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:document.getElementById('keyPlan').value,duration:document.getElementById('keyDuration').value,amount:document.getElementById('keyAmount').value})});const o=document.getElementById('keyOutput');o.style.display='block';o.textContent=d.keys.join('\\n');toast('Keys generadas','ok')}catch(e){toast(e.message,'err')}}
 async function revokeKey(){try{const d=await adminFetch('/api/admin/premiumkeys/'+encodeURIComponent(document.getElementById('revokeKey').value.trim()),{method:'DELETE'});toast(d.revokedUserId?'Key revocada y acceso retirado':'Key eliminada','ok');setTimeout(()=>location.reload(),500)}catch(e){toast(e.message,'err')}}
+async function grantCustom(){try{const d=await adminFetch('/api/admin/custom/grant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('customUser').value,scripts:document.getElementById('customScripts').value,obf:document.getElementById('customObf').value,panels:document.getElementById('customPanels').value,duration:document.getElementById('customDuration').value})});toast('Custom asignado a '+d.userId,'ok')}catch(e){toast(e.message,'err')}}
 async function grantAccess(){try{const d=await adminFetch('/api/admin/access/grant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('grantUser').value,plan:document.getElementById('grantPlan').value,duration:document.getElementById('grantDuration').value})});toast('Acceso concedido a '+d.userId,'ok')}catch(e){toast(e.message,'err')}}
 async function revokeAccess(){try{const d=await adminFetch('/api/admin/access/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('revokeUser').value})});toast(d.existed?'Acceso retirado':'La cuenta no tenía acceso','ok')}catch(e){toast(e.message,'err')}}
 async function banUser(){try{const d=await adminFetch('/api/admin/ban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:document.getElementById('banUser').value,duration:document.getElementById('banDuration').value,reason:document.getElementById('banReason').value})});toast('Usuario baneado'+(d.dmSent?' y DM enviado':''),'ok')}catch(e){toast(e.message,'err')}}
