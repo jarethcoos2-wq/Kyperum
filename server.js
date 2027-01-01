@@ -427,11 +427,18 @@ function pricingLabels() {
   const money = (n, prefix) => prefix === "Rp"
     ? `Rp ${Math.round(n * factor).toLocaleString("id-ID")}`
     : `$${(n * factor).toFixed(2).replace(/\.00$/, "")}`;
+  const baseMoney = (n, prefix) => prefix === "Rp"
+    ? `Rp ${n.toLocaleString("id-ID")}`
+    : `$${n.toFixed(2).replace(/\.00$/, "")}`;
   return {
     premiumIdr: money(20000, "Rp"), premiumUsd: money(2, "$"),
     ultraIdr: money(50000, "Rp"), ultraUsd: money(5, "$"), discount: d,
     premiumIdrAmount: Math.round(20000 * factor), premiumUsdAmount: 2 * factor,
     ultraIdrAmount: Math.round(50000 * factor), ultraUsdAmount: 5 * factor,
+    premiumIdrBase: baseMoney(20000, "Rp"), premiumUsdBase: baseMoney(2, "$"),
+    ultraIdrBase: baseMoney(50000, "Rp"), ultraUsdBase: baseMoney(5, "$"),
+    premiumIdrBaseAmount: 20000, premiumUsdBaseAmount: 2,
+    ultraIdrBaseAmount: 50000, ultraUsdBaseAmount: 5,
   };
 }
 function readCooldowns() { return readJSON(HWID_COOLDOWN_FILE, {}); }
@@ -2891,7 +2898,7 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
-<link rel="stylesheet" href="/assets/site-redesign.css?v=20270101b">
+<link rel="stylesheet" href="/assets/site-redesign.css?v=20270101d">
 <style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
@@ -2925,21 +2932,28 @@ ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
 function planCards(currentUser) {
   const plan = currentUser ? getUserPlan(currentUser.id) : null;
   const prices = pricingLabels();
+  const priceBlock = (baseIdrAmount, baseUsdAmount, baseText, idrAmount, usdAmount, currentText) => `
+    <div class="price-stack">
+      ${prices.discount.active ? `<div class="price-before"><span>Regular price</span><span class="localized-price" data-price-idr="${baseIdrAmount}" data-price-usd="${baseUsdAmount}">${baseText}</span></div>` : ""}
+      <div class="price-now-row"><span class="localized-price price-now" data-price-idr="${idrAmount}" data-price-usd="${usdAmount}">${currentText}</span>${prices.discount.active ? `<span class="discount-chip">−${prices.discount.percent}%</span>` : ""}</div>
+      <span class="price-caption">${prices.discount.active ? "Discount applied automatically · final amount confirmed by staff" : "Estimated price · final amount confirmed by staff"}</span>
+    </div>`;
   const freeBtn = currentUser
     ? `<a class="btn btn-ghost btn-block" href="/dashboard">Open dashboard</a>`
     : `<a class="btn btn-ghost btn-block" href="/login">Start free</a>`;
   const premBtn = plan
     ? `<a class="btn btn-gold btn-block" href="/redeem">Extend / upgrade key</a>`
     : `<a class="btn btn-gold btn-block" href="/redeem">Redeem a key</a>`;
+  const promotionEnd = prices.discount.endsAt ? `Active until ${escapeHtml(prices.discount.endsAt)}` : "Discounted prices are applied automatically";
   const discountNotice = prices.discount.active
-    ? `<div class="alert gold" style="grid-column:1/-1;margin:0 0 2px">🏷️ Descuento activo del <b>${prices.discount.percent}%</b> hasta <b>${escapeHtml(prices.discount.endsAt)}</b></div>`
+    ? `<div class="pricing-promo" role="status"><span class="promo-icon">${uiIcon("sparkles")}</span><div><strong>${prices.discount.percent}% OFF · Promotion active</strong><span>${promotionEnd}</span></div><b class="promo-save">SAVE ${prices.discount.percent}%</b></div>`
     : "";
   return `
 <div class="plans pricing-plans">${discountNotice}
   <div class="plan">
-    <h3>Free</h3>
-    <div class="price">$0 <small>forever</small></div>
-    <div class="note">Protect your first scripts at no cost.</div>
+    <div class="plan-heading"><span class="plan-icon">${uiIcon("sparkles")}</span><div><span class="plan-kicker">STARTER</span><h3>Free</h3></div></div>
+    <div class="price"><div class="price-free-line"><strong>$0</strong><small>forever</small></div><span class="price-caption">Protect your first scripts at no cost.</span></div>
+    <div class="note">Start with the essentials; expand whenever you need more capacity.</div>
     <ul>
       <li><b>${SCRIPT_LIMIT.free} scripts</b></li>
       <li><b>${PANEL_LIMIT.free} panels</b> (<code>/panel</code>)</li>
@@ -2953,8 +2967,8 @@ function planCards(currentUser) {
     ${freeBtn}
   </div>
   <div class="plan prem plan-premium">
-    <h3>Premium <span class="badge prem">V</span></h3>
-    <div class="price"><span class="localized-price" data-price-idr="${prices.premiumIdrAmount}" data-price-usd="${prices.premiumUsdAmount}">${prices.premiumIdr} / ${prices.premiumUsd}</span></div>
+    <div class="plan-heading"><span class="plan-icon">${uiIcon("shield")}</span><div><span class="plan-kicker">FOR GROWING PROJECTS</span><h3>Premium</h3></div><span class="plan-ribbon">MOST POPULAR</span></div>
+    <div class="price">${priceBlock(prices.premiumIdrBaseAmount, prices.premiumUsdBaseAmount, `${prices.premiumIdrBase} / ${prices.premiumUsdBase}`, prices.premiumIdrAmount, prices.premiumUsdAmount, `${prices.premiumIdr} / ${prices.premiumUsd}`)}</div>
     <div class="note">More slots and full seller tools.</div>
     <ul>
       <li><b>Everything in Free</b></li>
@@ -2967,8 +2981,8 @@ function planCards(currentUser) {
     ${premBtn}
   </div>
   <div class="plan plan-featured plan-plus">
-    <h3>Premium Plus <span class="badge prem">⚡</span></h3>
-    <div class="price"><span class="localized-price" data-price-idr="${prices.ultraIdrAmount}" data-price-usd="${prices.ultraUsdAmount}">${prices.ultraIdr} / ${prices.ultraUsd}</span></div>
+    <div class="plan-heading"><span class="plan-icon">${uiIcon("wand")}</span><div><span class="plan-kicker">MAXIMUM CAPACITY</span><h3>Premium Plus</h3></div><span class="plan-ribbon plan-ribbon-plus">UNLIMITED</span></div>
+    <div class="price">${priceBlock(prices.ultraIdrBaseAmount, prices.ultraUsdBaseAmount, `${prices.ultraIdrBase} / ${prices.ultraUsdBase}`, prices.ultraIdrAmount, prices.ultraUsdAmount, `${prices.ultraIdr} / ${prices.ultraUsd}`)}</div>
     <div class="note">Unlimited everything — scripts, panels, OBF.</div>
     <ul>
       <li><b>Everything in Premium</b></li>
@@ -5301,6 +5315,12 @@ app.get("/pricing", (req, res) => {
   const user = req.session && req.session.user;
   const currentPrices = pricingLabels();
   const accountPlan = user ? planLabel(String(user.id)) : "Free access";
+  const purchasePrice = (baseIdrAmount, baseUsdAmount, baseText, idrAmount, usdAmount, currentText) => {
+    const current = `<strong class="localized-price purchase-price-current" data-price-idr="${idrAmount}" data-price-usd="${usdAmount}">${currentText}</strong>`;
+    if (!currentPrices.discount.active) return current;
+    const before = `<s class="localized-price purchase-price-before" data-price-idr="${baseIdrAmount}" data-price-usd="${baseUsdAmount}">${baseText}</s>`;
+    return `<span class="purchase-price-sale">${before}${current}<span class="discount-chip">−${currentPrices.discount.percent}%</span></span>`;
+  };
   const body = `
 <main class="wrap">
   <div class="page-head">
@@ -5326,7 +5346,7 @@ app.get("/pricing", (req, res) => {
       <h3>How to get Premium</h3>
       <ol>
         <li>Join the <b>Veryumauth Discord</b> server.</li>
-        <li>Open a <b>ticket</b> and tell staff you want <b>Premium</b> (<span class="localized-price" data-price-idr="${currentPrices.premiumIdrAmount}" data-price-usd="${currentPrices.premiumUsdAmount}">${currentPrices.premiumIdr} / ${currentPrices.premiumUsd}</span>) or <b>Premium Plus</b> (<span class="localized-price" data-price-idr="${currentPrices.ultraIdrAmount}" data-price-usd="${currentPrices.ultraUsdAmount}">${currentPrices.ultraIdr} / ${currentPrices.ultraUsd}</span>).</li>
+        <li>Open a <b>ticket</b> and tell staff you want <b>Premium</b> (${purchasePrice(currentPrices.premiumIdrBaseAmount, currentPrices.premiumUsdBaseAmount, `${currentPrices.premiumIdrBase} / ${currentPrices.premiumUsdBase}`, currentPrices.premiumIdrAmount, currentPrices.premiumUsdAmount, `${currentPrices.premiumIdr} / ${currentPrices.premiumUsd}`)}) or <b>Premium Plus</b> (${purchasePrice(currentPrices.ultraIdrBaseAmount, currentPrices.ultraUsdBaseAmount, `${currentPrices.ultraIdrBase} / ${currentPrices.ultraUsdBase}`, currentPrices.ultraIdrAmount, currentPrices.ultraUsdAmount, `${currentPrices.ultraIdr} / ${currentPrices.ultraUsd}`)}).</li>
         <li>Pay with the method staff gives you (QRIS, PayPal, etc.).</li>
         <li>Staff sends you a <b>Premium key</b>.</li>
         <li>Log in here and enter it on the <a href="/redeem" style="color:var(--gold)">Redeem</a> page. Premium turns on instantly.</li>

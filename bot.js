@@ -291,8 +291,8 @@ function premiumRequiredReply(commandName, extraNote) {
     .setDescription(
       `The command \`/${commandName}\` is only available for **Veryumauth Ultra Premium** users.\n\n` +
       `**Why upgrade to Ultra?**\n` +
-      `• 📜 **10 scripts** (Free: 2)\n` +
-      `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+      `• 📜 **15 scripts** (Free: 5)\n` +
+      `• 🎛️ \`/panel\` — up to **15 panels** (Free: 5 · Ultra: unlimited)\n` +
       `• 🚫 \`/blacklistrole\` — blacklist roles\n` +
       `• 🔓 \`/unblacklist role\` — unblacklist roles\n` +
       `• ⏱️ \`/cooldownhwid\` — custom HWID reset cooldown\n` +
@@ -1068,9 +1068,9 @@ const extras = createExtras({
 const commands = [
   new SlashCommandBuilder()
     .setName("panel")
-    .setDescription("Setup panel embed with script selection (Free: 3 · Premium: 10 · Ultra: unlimited)")
-    .addStringOption(o => o.setName("title").setDescription("Title").setRequired(true))
-    .addStringOption(o => o.setName("description").setDescription("Description").setRequired(true)),
+    .setDescription("Setup panel embed with script selection (Free: 5 · Premium: 15 · Ultra: unlimited)")
+    .addStringOption(o => o.setName("title").setDescription("Panel title").setMinLength(1).setMaxLength(256).setRequired(true))
+    .addStringOption(o => o.setName("description").setDescription("Optional panel description").setMaxLength(4000).setRequired(false)),
 
   new SlashCommandBuilder()
     .setName("whitelistrole")
@@ -1256,9 +1256,10 @@ function attachClientHandlers(client, botConfig) {
 // ==================== PANEL EMBED ====================
 async function sendPanelEmbed(channel, title, description, scriptId, scriptName, ownerId, guildId, neverResetHwid = false) {
   const appearance = readConfig()[String(guildId)]?.appearance || {};
+  const panelDescription = String(description || "").trim() || `This control panel is for the project: **${scriptName}**.\nIf you're a buyer, click on the buttons below to redeem your key, get the script or get your role.`;
   const embed = new EmbedBuilder()
     .setTitle(title)
-    .setDescription(description)
+    .setDescription(panelDescription.slice(0, 4096))
     .setColor(0x2ECC71)
     .setFooter({ text: `Veryumauth 👑 • ${scriptName}` })
     .setTimestamp();
@@ -1267,18 +1268,19 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   if (panelColorOwnerId && isPremiumLocal(panelColorOwnerId) && Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) embed.setColor(panelColor);
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("📜").setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("💻").setStyle(ButtonStyle.Primary)
   );
-  const row2Buttons = [
+  const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary)
-  ];
-  if (!neverResetHwid) row2Buttons.push(
-    new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("⚙️").setStyle(ButtonStyle.Secondary)
   );
-  const row2 = new ActionRowBuilder().addComponents(...row2Buttons);
-  const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+  const row3Buttons = [];
+  if (!neverResetHwid) row3Buttons.push(
+    new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("🔄").setStyle(ButtonStyle.Secondary)
   );
+  row3Buttons.push(
+    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Get Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+  );
+  const row3 = new ActionRowBuilder().addComponents(...row3Buttons);
 
   const message = await channel.send({ embeds: [embed], components: [row1, row2, row3] });
   savePanel(guildId, scriptId, channel.id, ownerId, message.id);
@@ -2451,10 +2453,10 @@ async function handleInteraction(interaction) {
           .setTitle("👑 Veryumauth Premium")
           .setDescription(
             `${statusText}\n\n` +
-            `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
+            `**Free plan:** 5 scripts, 5 panels, lifetime whitelist, key system & HWID lock.\n\n` +
             `**Unlock Ultra Premium features:**\n` +
-            `• 📜 **10 scripts** (Free: 2)\n` +
-            `• 🎛️ \`/panel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+            `• 📜 **15 scripts** (Free: 5)\n` +
+            `• 🎛️ \`/panel\` — up to **15 panels** (Free: 5 · Ultra: unlimited)\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
             `• ⏱️ \`/cooldownhwid\` — Set custom HWID reset cooldown (default is 1 day)\n` +
@@ -2606,7 +2608,7 @@ async function handleInteraction(interaction) {
                 ? `Ultra is unlimited. Try replacing an existing panel for this script.`
                 : limitInfo.premium
                   ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/panel\` for a script that already has a panel to replace it.`
-                  : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (10) or Ultra (unlimited).`),
+                  : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (15) or Ultra (unlimited).`),
             components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
               new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
             )]
@@ -2614,8 +2616,9 @@ async function handleInteraction(interaction) {
         }
 
         try {
-          const title = interaction.options.getString("title");
-          const description = interaction.options.getString("description");
+          const title = interaction.options.getString("title", true).trim();
+          if (!title) return interaction.editReply({ content: "❌ Panel title cannot be empty." }).catch(() => {});
+          const description = interaction.options.getString("description")?.trim() || "";
           const myScripts = await getScriptsByOwner(interaction.user.id);
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
