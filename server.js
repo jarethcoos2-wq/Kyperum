@@ -1851,6 +1851,31 @@ run(decrypt(table.concat(pieces)))
 `;
 }
 
+// The script payload is already processed by Mercury at creation/edit time.
+// The bootstrap is generated per request because it carries the runtime key,
+// HWID check, transport seed and URLs. Wrap it locally so this extra layer
+// does not add a Mercury round-trip to every loader execution. Operators that
+// explicitly accept that latency and external processing can opt into Mercury
+// for the bootstrap with MERCURY_BOOTSTRAP=1.
+async function protectLoaderBootstrap(bootstrap) {
+  const source = String(bootstrap || "");
+  if (!source.trim()) return source;
+
+  if (String(process.env.MERCURY_BOOTSTRAP || "").trim() === "1") {
+    try {
+      return await obfuscateWithMercury(source, "maximum", {
+        apiKey: process.env.MERCURY_API_KEY,
+        apiUrl: process.env.MERCURY_API_URL,
+      });
+    } catch (error) {
+      console.warn("Mercury bootstrap protection unavailable; using local protection:", error.message);
+    }
+  }
+
+  // A fresh seed makes the generated wrapper different on each loader request.
+  return obfuscateByMode(source, "strong", crypto.randomBytes(32));
+}
+
 
 function generatePremiumKey() {
   const part = () => crypto.randomBytes(3).toString("hex").toUpperCase();
@@ -4664,9 +4689,9 @@ ${sourceCode}`;
     try {
       // Empty providedKey → loader reads global script_key (preferred public format)
       const boot = buildSecureLoader(plainSource, providedKey || "", isFreeMode, base, scriptId, cookieAccess ? cookieToken : "");
-      // Keep the panel bootstrap executable. The user source is already protected
-      // This layer performs key/HWID checks and decrypts the protected payload.
-      const deliveredLoader = boot;
+      // Mercury protects the payload; this second layer protects the dynamic
+      // bootstrap that performs auth, transport decryption and execution.
+      const deliveredLoader = await protectLoaderBootstrap(boot);
       void incrementPublicMetric("loader_downloads");
       return sendLua(deliveredLoader);
     } catch (e) {
