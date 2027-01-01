@@ -1216,9 +1216,6 @@ const commands = [
     .setName("logs")
     .setDescription("Create #veryumauth-registro for script execution logs"),
 
-  new SlashCommandBuilder()
-    .setName("announce-plans")
-    .setDescription("[OWNER ONLY] Publish the temporary plans announcement"),
 ].map(c => c.toJSON());
 
 commands.push(...extras.commands);
@@ -2268,71 +2265,6 @@ async function handleInteraction(interaction) {
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
-
-      if (commandName === "announce-plans") {
-        if (String(interaction.user.id) !== String(OWNER_ID)) {
-          return interaction.reply({ content: "❌ Este comando solo puede usarlo el owner de Veryumauth.", ephemeral: true }).catch(() => {});
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        const targetChannelId = "1584644337516421361";
-        const targetGuildId = "1584630341006532669";
-        try {
-          const channel = await interaction.client.channels.fetch(targetChannelId);
-          if (!channel || String(channel.guildId || "") !== targetGuildId || typeof channel.send !== "function") {
-            return interaction.editReply({ content: "❌ El canal no pertenece al servidor configurado o no permite mensajes." }).catch(() => {});
-          }
-          await channel.send({
-            embeds: [{
-              title: "Anuncio de planes",
-              description: `# Premium 🔥
-
-💵 40,23MXN/ $2
-Or 3 garama bases or 1 color
-
-**More slots and full seller tools.**
-**Everything in Free**
-**10 scripts**
-**10 panels**
-**15 OBF scripts**
-**Priority support on Discord**
-------------------------------------------------------
-# Premium Plus⚡
-
-💵 99.79 MXN/ $5
-Or 5 garama base or 2 color
-
-**Unlimited everything — scripts, panels, OBF.**
-**Everything in Premium**
-**Unlimited scripts**
-**Unlimited panels**
-**Unlimited OBF scripts**
-**Custom per-server embed description**
-**All Discord commands unlocked**
-**Best for large hubs / multi-game sellers**
-------------------------------------------------------
-# Custom
-
-Paga personalizada 💸
-
-Request your custom script
-Also, custom obfuscations.
-And finally, custom panels
-Ready to order
-@everyone @here`,
-              color: 0x39E879,
-              footer: { text: "Veryumauth · Plans" },
-            }],
-            allowedMentions: { parse: ["everyone"] },
-          });
-          const rest = new REST({ version: "10" }).setToken(interaction.client.token);
-          const remaining = commandsToRegister.filter(command => command.name !== "announce-plans");
-          await rest.put(Routes.applicationCommands(interaction.client.application.id), { body: remaining });
-          return interaction.editReply({ content: "✅ Anuncio enviado mediante el bot. El comando temporal fue eliminado." }).catch(() => {});
-        } catch (err) {
-          console.error("❌ Temporary plans announcement failed:", err.message);
-          return interaction.editReply({ content: "❌ No se pudo enviar el anuncio. El comando sigue disponible para reintentar." }).catch(() => {});
-        }
-      }
 
       if (commandName === "logmessage") {
         if (String(interaction.user.id) !== String(OWNER_ID)) {
