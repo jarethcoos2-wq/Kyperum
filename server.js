@@ -2832,6 +2832,33 @@ applyVeryumauthTranslations();initLocalizedPrices();initProfileLocalePicker();
 
 `;
 
+const UI_ICONS = {
+  sparkles: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 14 .8 2.2L22 17l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 14Z"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>',
+  shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+  key: '<circle cx="8" cy="15" r="5"/><path d="m10.5 12.5 7-7 3 3-2 2 2 2-3 3-2-2-2 2"/>',
+  bot: '<rect x="4" y="7" width="16" height="14" rx="3"/><path d="M12 3v4M9 13h.01M15 13h.01M9 17h6M2 12v4M22 12v4"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M23 11h-6"/>',
+  chart: '<path d="M3 3v18h18M8 15l4-4 4 3 5-7"/><path d="M17 7h4v4"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  arrow: '<path d="M7 17 17 7M7 7h10v10"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h7M11 16.5h7"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  activity: '<path d="M22 12h-4l-3 9-6-18-3 9H2"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z"/>',
+  wand: '<path d="m15 4 5 5M4 20 17 7M5 5v4M3 7h4M18 16v5M16 18.5h4"/>',
+  credit: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M7 15h3"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>',
+  paint: '<path d="M12 3a9 9 0 0 0 0 18h1.2a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.01M11 7h.01M16 9h.01"/>',
+};
+function uiIcon(name, className = "") {
+  const paths = UI_ICONS[name] || UI_ICONS.sparkles;
+  return `<svg class="v-icon ${escapeHtml(className)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
+const VISUAL_MOTION_JS = `(()=>{document.documentElement.classList.add('v-reveal-enabled');const nodes=document.querySelectorAll('[data-reveal]');if(!nodes.length)return;const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduced||!('IntersectionObserver'in window)){nodes.forEach(el=>el.classList.add('is-visible'));return;}const observer=new IntersectionObserver((entries,io)=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('is-visible');io.unobserve(entry.target);}}),{threshold:.1,rootMargin:'0px 0px -24px 0px'});nodes.forEach((el,index)=>{el.style.setProperty('--reveal-delay',Math.min(index%5,4)*65+'ms');observer.observe(el);});})();`;
+
 function page({ req, title, active, body, script, bare }) {
   const user = req.session && req.session.user;
   const currentPlan = user ? getUserPlan(user.id) : null;
@@ -2842,12 +2869,13 @@ function page({ req, title, active, body, script, bare }) {
   const locale = { language: localeLanguage, country: localeCountry, currency: getCountryCurrency(localeCountry) };
   const webThemeColor = normalizeWebThemeColor(user?.webThemeColor);
   const sectionName = ({ home: "INICIO", dashboard: "SCRIPTS", bot: "BOT", appearance: "APARIENCIA", pricing: "PLAN", changelog: "CAMBIOS", statistics: "ESTADÍSTICAS", redeem: "KEY", profile: "CUENTA" })[active] || "WORKSPACE";
-  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
-  const scriptNav = `<div class="nav-group nav-group--script${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">🧩 Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
-  const botNav = `<div class="nav-group nav-group--bot${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">🤖 Bot</span><div class="nav-group-menu"><a href="/bot">Acerca del bot</a><a href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener">Invitar</a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
-  const infoNav = `<div class="nav-group nav-group--info${["changelog", "statistics"].includes(active) ? " on" : ""}"><span class="nav-group-label">📜 Información</span><div class="nav-group-menu">${link("/statistics", "Estadísticas", "statistics")}${link("/changelog", "Registro de cambios", "changelog")}<a class="nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a></div></div>`;
-  const accountNav = `<div class="nav-group nav-group--account${active === "profile" ? " on" : ""}"><span class="nav-group-label">👤 Cuenta</span><div class="nav-group-menu">${user ? `<a href="/profile">Mi cuenta</a><a href="/logout">Cerrar sesión</a>` : `<a href="/login">Iniciar sesión</a>`}</div></div>`;
-  const purchaseNav = `<div class="nav-group nav-group--purchase${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">🛒 Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
+  const navIcons = { home: "sparkles", dashboard: "server", obf: "shield", bot: "bot", appearance: "paint", statistics: "chart", changelog: "history", pricing: "credit", purchase: "credit", redeem: "key" };
+  const link = (href, label, key) => `<a class="nav-icon-link${active === key ? " on" : ""}" href="${href}"><span class="nav-icon-wrap">${uiIcon(navIcons[key] || "arrow")}</span><span>${label}</span></a>`;
+  const scriptNav = `<div class="nav-group nav-group--script${["dashboard", "obf"].includes(active) ? " on" : ""}"><span class="nav-group-label">${uiIcon("code")} Script</span><div class="nav-group-menu">${link("/dashboard", "Panel", "dashboard")}${link("/obf", "Ofuscador", "obf")}</div></div>`;
+  const botNav = `<div class="nav-group nav-group--bot${["bot", "appearance"].includes(active) ? " on" : ""}"><span class="nav-group-label">${uiIcon("bot")} Bot</span><div class="nav-group-menu"><a class="nav-icon-link${active === "bot" ? " on" : ""}" href="/bot"><span class="nav-icon-wrap">${uiIcon("compass")}</span><span>Acerca del bot</span></a><a class="nav-icon-link" href="${escapeHtml(BOT_INVITE)}" target="_blank" rel="noopener"><span class="nav-icon-wrap">${uiIcon("arrow")}</span><span>Invitar</span></a>${link("/appearance", "Apariencia", "appearance")}</div></div>`;
+  const infoNav = `<div class="nav-group nav-group--info${["changelog", "statistics"].includes(active) ? " on" : ""}"><span class="nav-group-label">${uiIcon("layers")} Información</span><div class="nav-group-menu">${link("/statistics", "Estadísticas", "statistics")}${link("/changelog", "Novedades", "changelog")}<a class="nav-icon-link nav-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener"><span class="nav-icon-wrap">${uiIcon("users")}</span><span>Discord</span></a></div></div>`;
+  const accountNav = `<div class="nav-group nav-group--account${active === "profile" ? " on" : ""}"><span class="nav-group-label">${uiIcon("user")} Cuenta</span><div class="nav-group-menu">${user ? `<a class="nav-icon-link" href="/profile"><span class="nav-icon-wrap">${uiIcon("user")}</span><span>Mi cuenta</span></a><a class="nav-icon-link" href="/logout"><span class="nav-icon-wrap">${uiIcon("arrow")}</span><span>Cerrar sesión</span></a>` : `<a class="nav-icon-link" href="/login"><span class="nav-icon-wrap">${uiIcon("arrow")}</span><span>Iniciar sesión</span></a>`}</div></div>`;
+  const purchaseNav = `<div class="nav-group nav-group--purchase${["pricing", "purchase", "redeem"].includes(active) ? " on" : ""}"><span class="nav-group-label">${uiIcon("credit")} Compras</span><div class="nav-group-menu">${link("/pricing", "Planes", "pricing")}${link("/pricing#buy", "Comprar", "purchase")}${link("/redeem", "Canjear", "redeem")}</div></div>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${planBadge}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
@@ -2863,13 +2891,13 @@ function page({ req, title, active, body, script, bare }) {
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
-<link rel="stylesheet" href="/assets/site-redesign.css?v=20261230b">
+<link rel="stylesheet" href="/assets/site-redesign.css?v=20270101b">
 <style id="account-theme">${themeCssFor(webThemeColor)}</style>
 </head>
 <body data-view="${escapeHtml(active || "workspace")}">
 <header class="nav"><div class="wrap nav-in">
   <a class="brand" href="/"><img class="brand-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo">Veryumauth</a>
-  <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
+  <button class="burger" onclick="toggleNav()" aria-label="Abrir navegación">☰</button>
   <nav class="nav-links" id="navLinks">
     ${link("/", "Inicio", "home")}
     ${scriptNav}
@@ -2886,10 +2914,10 @@ ${FONTS}
 </div>
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
-  <span><img class="footer-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo"> Veryumauth — Lua script protection</span>
-  <nav><a href="/pricing">Plan</a><a href="/changelog">Registro de cambios</a><a href="/statistics">Estadísticas</a><a href="/obf">OBF</a><a href="/redeem">Key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invitar bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a><a href="/#suggestions">Enviar sugerencia</a></nav>
+  <span><img class="footer-mark" src="/assets/veryumauth-logo.jpg" alt="Veryumauth logo"> Veryumauth — Protección y control de scripts Lua</span>
+  <nav><a href="/pricing">Planes</a><a href="/changelog">Novedades</a><a href="/statistics">Estadísticas</a><a href="/obf">Ofuscador</a><a href="/redeem">Canjear key</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invitar bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Comunidad Discord</a><a href="/#suggestions">Enviar sugerencia</a></nav>
 </div></footer>`}
-<script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${script || ""}</script>
+<script>window.KYPERUM_LOCALE=${JSON.stringify(locale)};window.KYPERUM_LOCALE_DATA=${JSON.stringify({ countries: LOCALE_COUNTRY_CHOICES, languages: LOCALE_LANGUAGE_CHOICES })};${SHARED_JS}${VISUAL_MOTION_JS}${script || ""}</script>
 </body>
 </html>`;
 }
@@ -5114,16 +5142,32 @@ app.get("/changelog", (req, res) => {
     { date: "2026-12-22", title: "Correcciones de compatibilidad", text: "Se ajustó el comportamiento de paneles y claves vinculados a servidores de Discord, y se revirtió un cambio de alcance del loader para mantener el flujo anterior." },
     { date: "2026-12-22", title: "Estabilidad del panel", text: "Se corrigió la respuesta de confirmación de retirada de whitelist para que se muestre como embed." },
   ];
-  const body = `<main class="wrap section"><div class="badge free">Veryumauth updates</div><h1>Changelog</h1><p class="sub">Historial breve de parches, mejoras de estabilidad y compatibilidad.</p><div class="changelog-layout"><aside class="changelog-aside"><span class="aside-label">Release archive</span><h2>Built in public.</h2><p>Un registro cronológico de mejoras, compatibilidad y correcciones que mantienen Veryumauth en evolución.</p><div class="aside-count"><b>${entries.length}</b>updates registradas</div></aside><div class="changelog-list">${entries.map(item => `<article class="changelog-item"><div class="changelog-meta"><time datetime="${item.date}">${item.date}</time><span class="changelog-type">Patch</span></div><h2>${item.title}</h2><p>${item.text}</p></article>`).join("")}</div></div></main>`;
-  res.send(page({ req, title: "Changelog • Veryumauth", active: "changelog", body }));
+  const updateIcon = title => /naveg|información|secciones/i.test(title) ? "layers" : /script|luau|obf|editor/i.test(title) ? "code" : /plan|compra|key|premium/i.test(title) ? "key" : /discord|bot|comando/i.test(title) ? "bot" : "sparkles";
+  const body = `<main class="wrap section info-page">
+    <header class="info-hero" data-reveal><span class="info-hero-icon">${uiIcon("history")}</span><div><span class="v-eyebrow"><i></i> INFORMACIÓN · CAMBIOS RECIENTES</span><h1>Novedades y mejoras</h1><p>Consulta qué ha cambiado, qué se ha corregido y qué herramientas se han añadido a Veryumauth.</p></div><a class="info-hero-link" href="/statistics">Ver estadísticas ${uiIcon("arrow")}</a></header>
+    <div class="changelog-layout"><aside class="changelog-aside" data-reveal><span class="aside-label">REGISTRO DE VERSIONES</span><h2>La plataforma evoluciona contigo.</h2><p>Las entradas más recientes aparecen primero. Cada resumen explica el cambio con palabras sencillas.</p><div class="aside-count"><b>${entries.length}</b>mejoras documentadas</div><div class="aside-tip">${uiIcon("sparkles")} <span>¿Tienes una idea? Compártela desde Inicio.</span></div></aside><div class="changelog-list">${entries.map(item => `<article class="changelog-item" data-reveal><span class="change-icon">${uiIcon(updateIcon(item.title))}</span><div class="change-copy"><div class="changelog-meta"><time datetime="${item.date}">${item.date}</time><span class="changelog-type">Actualización</span></div><h2>${item.title}</h2><p>${item.text}</p></div></article>`).join("")}</div></div>
+  </main>`;
+  res.send(page({ req, title: "Novedades y mejoras • Veryumauth", active: "changelog", body }));
 });
 
 app.get("/statistics", (req, res) => {
-  const cards = [["servers", "Servidores del bot"], ["activeUsers", "Usuarios activos"], ["loaderDownloads", "Descargas del loader"], ["injections", "Ejecuciones / inyecciones"], ["uptimePercent", "Uptime"]];
+  const cards = [
+    ["servers", "Servidores con el bot", "Servidores de Discord donde está presente el bot.", "server"],
+    ["activeUsers", "Cuentas con sesión activa", "Cuentas que han iniciado sesión y cuya sesión sigue vigente.", "users"],
+    ["loaderDownloads", "Descargas del loader", "Descargas registradas desde los servicios de Veryumauth.", "download"],
+    ["injections", "Ejecuciones registradas", "Inicios del loader contabilizados por la plataforma.", "activity"],
+    ["uptimePercent", "Disponibilidad del servicio", "Porcentaje de tiempo observado en que el servicio respondió.", "clock"],
+  ];
   const uptime = cards.find(([id]) => id === "uptimePercent");
-  const body = `<main class="wrap section"><div class="badge free">Veryumauth live</div><h1>Statistics</h1><p class="sub">Métricas del servicio actualizadas automáticamente cada 15 segundos.</p><div class="statistics-board"><article class="stats-hero"><span class="stats-hero-label">Service uptime</span><b id="stat-${uptime[0]}">—</b><span class="stat-label">${uptime[1]}</span><p id="stats-updated" class="stats-hero-note" aria-live="polite">Actualizando datos…</p></article><div class="stats">${cards.filter(([id]) => id !== "uptimePercent").map(([id, label]) => `<article class="stat"><b id="stat-${id}">—</b><span class="stat-label">${label}</span></article>`).join("")}</div></div><p class="statistics-meta">“Usuarios activos” cuenta sesiones de inicio de sesión autenticadas y no expiradas. El uptime se calcula desde el inicio del monitoreo; los intervalos sin heartbeat no se cuentan como tiempo en línea.</p></main>`;
-  const script = `async function refreshStats(){try{const r=await fetch('/api/public/statistics',{cache:'no-store'});if(!r.ok)throw new Error('unavailable');const s=await r.json();document.getElementById('stat-servers').textContent=Number(s.servers).toLocaleString();document.getElementById('stat-activeUsers').textContent=Number(s.activeUsers).toLocaleString();document.getElementById('stat-loaderDownloads').textContent=Number(s.loaderDownloads).toLocaleString();document.getElementById('stat-injections').textContent=Number(s.injections).toLocaleString();document.getElementById('stat-uptimePercent').textContent=Number(s.uptimePercent).toFixed(2)+'%';document.getElementById('stats-updated').textContent='Actualizado: '+new Date(s.updatedAt).toLocaleTimeString()}catch(e){document.getElementById('stats-updated').textContent='No se pudieron actualizar las métricas; reintentando…'}}refreshStats();setInterval(refreshStats,15000);`;
-  res.send(page({ req, title: "Statistics • Veryumauth", active: "statistics", body, script }));
+  const body = `<main class="wrap section info-page">
+    <header class="info-hero" data-reveal><span class="info-hero-icon">${uiIcon("chart")}</span><div><span class="v-eyebrow"><i></i> INFORMACIÓN · DATOS EN VIVO</span><h1>Estadísticas de Veryumauth</h1><p>Una vista rápida de la actividad del servicio. Los valores se actualizan automáticamente cada 15 segundos.</p></div><a class="info-hero-link" href="/changelog">Ver novedades ${uiIcon("arrow")}</a></header>
+    <div class="statistics-board"><article class="stats-hero" data-reveal><div class="stats-hero-top"><span class="stats-hero-icon">${uiIcon("activity")}</span><span class="live-pill"><i></i> ACTUALIZACIÓN AUTOMÁTICA</span></div><span class="stats-hero-label">DISPONIBILIDAD</span><b id="stat-${uptime[0]}">—</b><span class="stat-label">${uptime[1]}</span><p id="stats-updated" class="stats-hero-note" aria-live="polite">Conectando con las métricas…</p></article>
+      <div class="stats">${cards.filter(([id]) => id !== "uptimePercent").map(([id, label, explanation, icon]) => `<article class="stat" data-reveal><span class="stat-icon">${uiIcon(icon)}</span><b id="stat-${id}">—</b><span class="stat-label">${label}</span><p>${explanation}</p></article>`).join("")}</div>
+    </div><p class="statistics-meta">${uiIcon("compass")} <span><b>Cómo leer estos datos:</b> “Cuentas con sesión activa” cuenta inicios de sesión vigentes. La disponibilidad se calcula desde que comenzó el monitoreo; los intervalos sin señal se excluyen.</span></p>
+    <div class="info-shortcuts" data-reveal><a href="/changelog"><span class="shortcut-icon">${uiIcon("history")}</span><span><b>Revisa las novedades</b><small>Descubre cambios y herramientas recientes.</small></span>${uiIcon("arrow")}</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener"><span class="shortcut-icon">${uiIcon("users")}</span><span><b>Únete a la comunidad</b><small>Pregunta, comparte ideas y recibe ayuda.</small></span>${uiIcon("arrow")}</a></div>
+  </main>`;
+  const script = `async function refreshStats(){try{const r=await fetch('/api/public/statistics',{cache:'no-store'});if(!r.ok)throw new Error('unavailable');const s=await r.json();document.getElementById('stat-servers').textContent=Number(s.servers).toLocaleString();document.getElementById('stat-activeUsers').textContent=Number(s.activeUsers).toLocaleString();document.getElementById('stat-loaderDownloads').textContent=Number(s.loaderDownloads).toLocaleString();document.getElementById('stat-injections').textContent=Number(s.injections).toLocaleString();document.getElementById('stat-uptimePercent').textContent=Number(s.uptimePercent).toFixed(2)+'%';document.getElementById('stats-updated').textContent='Última actualización: '+new Date(s.updatedAt).toLocaleTimeString()}catch(e){document.getElementById('stats-updated').textContent='No se pudo conectar ahora. Se volverá a intentar automáticamente.'}}refreshStats();setInterval(refreshStats,15000);`;
+  res.send(page({ req, title: "Estadísticas en vivo • Veryumauth", active: "statistics", body, script }));
 });
 
 app.get("/bot", (req, res) => {
@@ -5131,32 +5175,32 @@ app.get("/bot", (req, res) => {
   const serverCount = getBotServerCount(bot.id).toLocaleString("es-ES");
   const appearanceTarget = req.session?.user ? "/appearance" : "/login";
   const botCommands = [
-    ["/panel", "Publica el panel de funciones en un canal para que las personas puedan obtener el loader, consultar estadísticas y gestionar su acceso."],
-    ["/rolebuyer", "Configura el rol que recibirán las personas compradoras o autorizadas en tu servidor."],
-    ["/generate-key", "Genera una o varias keys con duración permanente o con unidades como 1m, 1h, 1d, 1mo y 1y."],
-    ["/whitelist", "Concede acceso a un usuario o rol para un script durante la duración que elijas."],
-    ["/unwhitelist", "Retira el acceso de un usuario a un script seleccionado."],
-    ["/blacklist", "Bloquea a un usuario del sistema y registra opcionalmente el motivo del bloqueo."],
-    ["/cookiegame", "Crea un juego de galleta para entregar acceso directo a un script sin key al ganador."],
-    ["/logs", "Crea o reutiliza el canal de registros y publica allí los eventos de ejecución del sistema."],
-    ["/resethwid", "Restablece el HWID de un usuario cuando necesite vincular el acceso a otro dispositivo."],
-    ["/cooldownhwid", "Configura el tiempo de espera para volver a restablecer un HWID por script."],
-    ["/deletescript", "Elimina un script del panel cuando ya no quieras mantenerlo disponible."],
-    ["/checkconnection", "Comprueba la conexión entre el bot de Discord y la API de Veryumauth."]
+    ["/panel", "Publica en un canal el panel que permite a tu comunidad obtener el loader, consultar información y administrar su acceso.", "layers"],
+    ["/rolebuyer", "Elige qué rol de Discord recibirán las personas autorizadas o compradoras.", "users"],
+    ["/generate-key", "Crea keys de acceso con duración limitada o permanente para tus scripts.", "key"],
+    ["/whitelist", "Autoriza a un usuario o a un rol para usar un script durante el tiempo que decidas.", "shield"],
+    ["/unwhitelist", "Retira la autorización de un usuario para el script que selecciones.", "user"],
+    ["/blacklist", "Bloquea a un usuario del sistema; puedes añadir un motivo para el registro.", "shield"],
+    ["/cookiegame", "Organiza un juego sencillo y entrega al ganador acceso directo a un script.", "sparkles"],
+    ["/logs", "Prepara un canal para consultar eventos de uso del loader y del sistema.", "history"],
+    ["/resethwid", "Restablece la vinculación del dispositivo de un usuario cuando necesite cambiar de equipo.", "activity"],
+    ["/cooldownhwid", "Define cuánto tiempo debe esperar un usuario antes de volver a cambiar el dispositivo vinculado.", "clock"],
+    ["/deletescript", "Quita de tu panel un script que ya no quieras administrar.", "code"],
+    ["/checkconnection", "Comprueba si el bot puede comunicarse correctamente con la API de Veryumauth.", "activity"]
   ];
   const body = `<main class="wrap">
-    <section class="bot-hero">
+    <section class="bot-hero" data-reveal>
       <div><span class="v-eyebrow"><i></i> BOT DE DISCORD · VERYUMAUTH</span>
-        <h1>Tu servidor.<br><em>Tus controles.</em></h1>
-        <p>Conecta el bot oficial para gestionar paneles, claves, whitelist y reinicios de HWID desde Discord. La identidad visual del bot se configura por separado, en Apariencia.</p>
-        <div class="bot-hero-actions"><a class="btn btn-gold" href="${escapeHtml(bot.invite)}" target="_blank" rel="noopener">Invitar bot ↗</a><a class="btn btn-ghost" href="${appearanceTarget}">Abrir Apariencia</a><a class="v-text-link" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Comunidad y soporte ↗</a></div>
+        <h1>Administra tu comunidad.<br><em>Desde Discord.</em></h1>
+        <p>Con el bot de Veryumauth puedes publicar el panel y gestionar accesos, keys y dispositivos sin salir de tu servidor. Invítalo y empieza con los comandos que necesites.</p>
+        <div class="bot-hero-actions"><a class="btn btn-gold" href="${escapeHtml(bot.invite)}" target="_blank" rel="noopener">${uiIcon("bot")} Invitar el bot ${uiIcon("arrow")}</a><a class="btn btn-ghost" href="${appearanceTarget}">${uiIcon("paint")} Personalizar apariencia</a><a class="v-text-link" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Pedir ayuda ${uiIcon("arrow")}</a></div>
       </div>
       <div class="bot-profile"><img src="${escapeHtml(bot.avatar)}" alt="Avatar de ${escapeHtml(bot.name)}"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.tag)}</small></div>
     </section>
-    <section class="landing-section" style="border-top:0;padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">UNA INTEGRACIÓN, DOS ESPACIOS</span><h2>Operación y apariencia, cada una en su lugar.</h2><p>El bot maneja las acciones y permisos de Discord. Las opciones visuales de nombre, imagen y descripción viven en la página Apariencia y se aplican al servidor que elijas.</p></div>
-      <div class="bot-facts"><article><b>Gestión desde Discord</b><p>Publica paneles y administra acceso con comandos del bot.</p></article><article><b>Personalización visual</b><p>Configura los elementos visuales desde Apariencia; son independientes del embed del panel.</p></article><article><b>Alcance del bot</b><p>Actualmente registrado en ${serverCount} servidor(es), según el último dato recibido.</p></article></div>
+    <section class="landing-section" style="border-top:0;padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">EMPIEZA EN UNOS MINUTOS</span><h2>Una guía rápida, sin vueltas.</h2><p>Primero conecta el bot, después publica el panel y, cuando quieras, ajusta cómo se muestra en Discord.</p></div>
+      <div class="bot-facts"><article data-reveal><span class="feature-icon">${uiIcon("bot")}</span><b>1. Invita el bot</b><p>Agrégalo a tu servidor y concede los permisos que solicita para responder a los comandos.</p></article><article data-reveal><span class="feature-icon">${uiIcon("layers")}</span><b>2. Publica tu panel</b><p>Usa <code>/panel</code> en el canal donde tu comunidad debe encontrar las funciones.</p></article><article data-reveal><span class="feature-icon">${uiIcon("paint")}</span><b>3. Dale tu estilo</b><p>Personaliza nombre, imagen y apariencia desde esta web, en el apartado Bot.</p></article></div>
     </section>
-    <section class="landing-section" style="padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">COMANDOS PRINCIPALES</span><h2>Qué puedes hacer desde Discord.</h2><p>Los permisos y el plan de la cuenta determinan qué comandos puede ejecutar cada persona.</p></div><div class="bot-command-grid">${botCommands.map(([command, description]) => `<article class="box" style="padding:20px"><code style="display:inline-block;margin-bottom:10px;color:var(--gold);font-size:13px">${command}</code><p style="margin:0;color:var(--mute);font-size:13px;line-height:1.65">${description}</p></article>`).join("")}</div></section>
+    <section class="landing-section" style="padding-top:24px"><div class="landing-heading"><span class="v-eyebrow">HERRAMIENTAS EN DISCORD</span><h2>Encuentra el comando adecuado.</h2><p>Esta guía resume para qué sirve cada comando. Las acciones disponibles dependen de tu rol, permisos y plan.</p></div><div class="bot-command-grid">${botCommands.map(([command, description, icon]) => `<article class="command-card" data-reveal><span class="command-icon">${uiIcon(icon)}</span><div><code>${command}</code><p>${description}</p></div></article>`).join("")}</div><p class="command-note">¿No sabes qué comando usar? Entra al Discord oficial y pide orientación al equipo.</p></section>
   </main>`;
   res.send(page({ req, title: "Bot • Veryumauth", active: "bot", body }));
 });
@@ -5171,28 +5215,28 @@ app.get("/", (req, res) => {
   const body = `
 <main class="wrap advanced-landing">
   <section class="advanced-hero">
-    <div class="advanced-hero-copy">
+      <div class="advanced-hero-copy">
       <span class="v-eyebrow"><i></i> PLATAFORMA DE CONTROL · VERYUMAUTH</span>
-      <h1>Tu código.<br><em>Tus reglas.</em></h1>
-      <p>Una forma más clara de proteger, entregar y administrar tus scripts: centraliza los accesos, las keys y las operaciones de Discord en un solo espacio.</p>
+      <h1>Protege tus scripts.<br><em>Controla cada acceso.</em></h1>
+      <p>Sube y administra tus scripts desde un solo lugar. Decide quién puede usarlos, crea keys cuando las necesites y conecta la gestión con Discord.</p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Abrir Scripts" : "Empezar con Discord"}</a>
-        <a class="btn btn-ghost" href="/pricing">Explorar planes</a>
-        <a class="btn btn-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord ↗</a>
+        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${uiIcon(user ? "server" : "sparkles")} ${user ? "Ir a mis scripts" : "Crear mi espacio gratis"}</a>
+        <a class="btn btn-ghost" href="#features">${uiIcon("compass")} Ver cómo funciona</a>
+        <a class="btn btn-discord" href="${DISCORD_INVITE}" target="_blank" rel="noopener">${uiIcon("users")} Comunidad</a>
       </div>
-      <div class="v-trustline"><span><i></i><b>Keys y acceso</b> en un mismo flujo</span><span><i></i><b>Integración</b> con Discord</span><span><i></i><b>Panel web</b> para creadores</span></div>
+      <div class="v-trustline"><span><i></i><b>Empieza gratis</b> y amplía cuando quieras</span><span><i></i><b>Gestiona accesos</b> desde la web</span><span><i></i><b>Conecta Discord</b> a tu flujo</span></div>
     </div>
-    <div class="control-console" aria-label="Vista previa de control de acceso">
-      <div class="console-top"><div class="console-brand"><img src="/assets/veryumauth-logo.jpg" alt=""> VERYUMAUTH / CONTROL</div><span class="console-state"><i></i> VISTA PREVIA</span></div>
-      <div class="console-main"><span class="console-kicker">RESUMEN DE ACCESO</span><h2>Una capa para cada decisión.</h2>
-        <div class="console-identity"><span class="console-v">V</span><div><strong>Creator workspace</strong><small>SCRIPTS · KEYS · DISCORD</small></div><span class="identity-ok">READY</span></div>
+    <div class="control-console" data-reveal aria-label="Vista previa de control de acceso">
+      <div class="console-top"><div class="console-brand"><img src="/assets/veryumauth-logo.jpg" alt=""> VERYUMAUTH / TU ESPACIO</div><span class="console-state"><i></i> VISTA PREVIA</span></div>
+      <div class="console-main"><span class="console-kicker">RESUMEN DE ACCESO</span><h2>Todo lo importante, de un vistazo.</h2>
+        <div class="console-identity"><span class="console-v">V</span><div><strong>Espacio del creador</strong><small>SCRIPTS · ACCESOS · DISCORD</small></div><span class="identity-ok">LISTO</span></div>
         <div class="console-checks">
-          <div class="console-check"><span class="check-icon">01</span><strong>Script seleccionado</strong><small>CONTROLADO</small><span>ACTIVO</span></div>
-          <div class="console-check"><span class="check-icon">02</span><strong>Key y vigencia</strong><small>VERIFICABLE</small><span>LISTO</span></div>
-          <div class="console-check"><span class="check-icon">03</span><strong>Acción desde Discord</strong><small>INTEGRADA</small><span>LISTO</span></div>
+          <div class="console-check"><span class="check-icon">${uiIcon("code")}</span><strong>Script organizado</strong><small>EN TU PANEL</small><span>ACTIVO</span></div>
+          <div class="console-check"><span class="check-icon">${uiIcon("key")}</span><strong>Acceso configurable</strong><small>SEGÚN TUS REGLAS</small><span>LISTO</span></div>
+          <div class="console-check"><span class="check-icon">${uiIcon("bot")}</span><strong>Herramientas de Discord</strong><small>BOT CONECTADO</small><span>LISTO</span></div>
         </div>
       </div>
-      <div class="console-bottom"><span>WORKSPACE</span><span class="console-meter"><i></i></span><b>VERYUMAUTH</b></div>
+      <div class="console-bottom"><span>CONTROL SIMPLE</span><span class="console-meter"><i></i></span><b>VERYUMAUTH</b></div>
     </div>
   </section>
 
@@ -5203,25 +5247,35 @@ app.get("/", (req, res) => {
     <div><b>${nGuilds.toLocaleString("es-ES")}</b><span>Servidores Discord</span></div>
   </section>
 
-  <section class="landing-section" id="features">
-    <div class="landing-heading"><span class="v-eyebrow">DISEÑADO PARA CREAR Y ADMINISTRAR</span><h2>Más control, menos pasos sueltos.</h2><p>Organiza el trabajo desde la web y deja que Discord sea el punto de operación para tu comunidad.</p></div>
+  <section class="landing-section" id="features" data-reveal>
+    <div class="landing-heading"><span class="v-eyebrow">HERRAMIENTAS QUE TRABAJAN JUNTAS</span><h2>Todo claro. Todo en su sitio.</h2><p>Organiza tus scripts, controla el acceso y atiende las tareas habituales desde Discord, sin perderte entre opciones.</p></div>
     <div class="capability-grid">
-      <article class="capability-card"><span class="capability-index">01 / SCRIPTS</span><h3>Todo parte de tu workspace</h3><p>Crea y administra scripts desde un panel dedicado, con opciones y límites visibles según tu cuenta.</p></article>
-      <article class="capability-card"><span class="capability-index">02 / ACCESO</span><h3>Keys y reglas más claras</h3><p>Controla quién puede acceder, cuánto dura una key y cómo se vincula al dispositivo.</p></article>
-      <article class="capability-card"><span class="capability-index">03 / DISCORD</span><h3>Operación conectada</h3><p>Usa los paneles y comandos del bot para atender accesos y gestionar tu servidor.</p></article>
+      <article class="capability-card" data-reveal><div class="capability-top"><span class="feature-icon">${uiIcon("code")}</span><span class="capability-index">01 · SCRIPTS</span></div><h3>Administra tus scripts</h3><p>Crea tu espacio, organiza archivos y encuentra rápido las herramientas que usas a diario.</p></article>
+      <article class="capability-card" data-reveal><div class="capability-top"><span class="feature-icon">${uiIcon("shield")}</span><span class="capability-index">02 · ACCESO</span></div><h3>Decide quién puede usarlos</h3><p>Configura el acceso, genera keys y revisa su duración para mantener el control.</p></article>
+      <article class="capability-card" data-reveal><div class="capability-top"><span class="feature-icon">${uiIcon("bot")}</span><span class="capability-index">03 · DISCORD</span></div><h3>Resuelve tareas desde Discord</h3><p>Publica paneles y administra acciones habituales con los comandos del bot.</p></article>
     </div>
   </section>
 
-  <section class="landing-section">
-    <div class="landing-heading"><span class="v-eyebrow">UN FLUJO SIMPLE</span><h2>De tu primer script a tu comunidad.</h2><p>La interfaz separa cada área para que siempre sepas dónde continuar.</p></div>
+  <section class="landing-section" data-reveal>
+    <div class="landing-heading"><span class="v-eyebrow">UN FLUJO FÁCIL DE SEGUIR</span><h2>De tu primer script a tu comunidad.</h2><p>Empieza con lo básico y avanza a tu ritmo. Cada paso te lleva a la siguiente herramienta.</p></div>
     <div class="flowline">
-      <article class="flow-step"><span>01 · PREPARA</span><h3>Organiza tus scripts</h3><p>Inicia sesión y abre el área Scripts para crear tu espacio de trabajo.</p></article>
-      <article class="flow-step"><span>02 · CONECTA</span><h3>Configura el bot</h3><p>Invita Veryumauth y administra el acceso desde tu servidor de Discord.</p></article>
-      <article class="flow-step"><span>03 · CRECE</span><h3>Elige tu plan</h3><p>Compara los niveles disponibles y canjea tu key cuando quieras activar una mejora.</p></article>
+      <article class="flow-step" data-reveal><span class="flow-icon">${uiIcon("server")}</span><span>01 · EMPIEZA</span><h3>Crea tu espacio</h3><p>Inicia sesión y prepara tus scripts desde el panel. Puedes comenzar sin pagar.</p></article>
+      <article class="flow-step" data-reveal><span class="flow-icon">${uiIcon("bot")}</span><span>02 · CONECTA</span><h3>Invita el bot</h3><p>Añade Veryumauth a Discord para publicar el panel y gestionar acciones desde tu servidor.</p></article>
+      <article class="flow-step" data-reveal><span class="flow-icon">${uiIcon("sparkles")}</span><span>03 · AMPLÍA</span><h3>Elige lo que necesitas</h3><p>Compara los planes cuando necesites más capacidad o funciones para tu proyecto.</p></article>
     </div>
   </section>
 
-  <section class="landing-section" id="suggestions">
+  <section class="landing-section" data-reveal>
+    <div class="landing-heading"><span class="v-eyebrow">EXPLORA VERYUMAUTH</span><h2>Ve directo a lo que buscas.</h2><p>Información y herramientas principales, a un clic.</p></div>
+    <div class="destination-grid">
+      <a class="destination-card" href="${user ? "/dashboard" : "/login"}" data-reveal><span class="destination-icon">${uiIcon("server")}</span><span><b>${user ? "Abrir mis scripts" : "Crear mi espacio"}</b><small>Entra al panel y organiza tus herramientas.</small></span>${uiIcon("arrow")}</a>
+      <a class="destination-card" href="/bot" data-reveal><span class="destination-icon">${uiIcon("bot")}</span><span><b>Conoce el bot</b><small>Descubre qué puedes administrar desde Discord.</small></span>${uiIcon("arrow")}</a>
+      <a class="destination-card" href="/statistics" data-reveal><span class="destination-icon">${uiIcon("chart")}</span><span><b>Consulta estadísticas</b><small>Mira las métricas públicas y su actualización.</small></span>${uiIcon("arrow")}</a>
+      <a class="destination-card" href="/changelog" data-reveal><span class="destination-icon">${uiIcon("history")}</span><span><b>Lee las novedades</b><small>Entérate de mejoras y cambios recientes.</small></span>${uiIcon("arrow")}</a>
+    </div>
+  </section>
+
+  <section class="landing-section" id="suggestions" data-reveal>
     <div class="community-panel">
       <div class="community-copy">
         <span class="v-eyebrow"><i></i> COMUNIDAD · CANAL DE SUGERENCIAS</span>
