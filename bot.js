@@ -1268,17 +1268,17 @@ async function sendPanelEmbed(channel, title, description, scriptId, scriptName,
   if (panelColorOwnerId && isPremiumLocal(panelColorOwnerId) && Number.isInteger(panelColor) && panelColor >= 0 && panelColor <= 0xFFFFFF) embed.setColor(panelColor);
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("Get Script").setEmoji("💻").setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId(`get_script:${ownerId}:${scriptId}`).setLabel("</> Get Script").setStyle(ButtonStyle.Primary)
   );
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`get_role:${scriptId}`).setLabel("Get Role").setEmoji("👤").setStyle(ButtonStyle.Primary)
   );
   const row3Buttons = [];
   if (!neverResetHwid) row3Buttons.push(
-    new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("Reset HWID").setEmoji("🔄").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`reset_hwid:${scriptId}`).setLabel("↶ Reset HWID").setStyle(ButtonStyle.Secondary)
   );
   row3Buttons.push(
-    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Get Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("▂▅▇ Get Stats").setStyle(ButtonStyle.Secondary)
   );
   const row3 = new ActionRowBuilder().addComponents(...row3Buttons);
 
