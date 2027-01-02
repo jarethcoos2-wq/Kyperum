@@ -1898,8 +1898,13 @@ function generatePremiumKey() {
   const part = () => crypto.randomBytes(3).toString("hex").toUpperCase();
   return `VERYUMAUTH-${part()}-${part()}-${part()}`;
 }
+function safeText(value, fallback = "") {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  return fallback;
+}
 function escapeHtml(value) {
-  return String(value)
+  return safeText(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -3137,7 +3142,7 @@ app.post("/verify", async (req, res, next) => {
       return res.status(400).send(renderWebVerification(req, "Verification expired. Please try the new question."));
     }
     challenge.attempts += 1;
-    if (String(req.body.website || "").trim() || String(req.body.verificationAnswer || "").trim() !== challenge.answer) {
+    if (safeText(req.body.website || "").trim() || safeText(req.body.verificationAnswer || "").trim() !== challenge.answer) {
       const locked = challenge.attempts >= 3;
       if (locked) newWebVerificationChallenge(req);
       return res.status(400).send(renderWebVerification(req, locked ? "Too many incorrect attempts. A new question is ready." : "That answer was not correct. Please try again."));
@@ -3240,7 +3245,7 @@ app.post("/api/select-bot", async (req, res) => {
   if (!req.session || !req.session.user) {
     return res.status(401).json({ error: "Not logged in" });
   }
-  const bot = String(req.body?.bot || "1");
+  const bot = safeText(req.body?.bot || "1");
   if (bot !== "1") {
     return res.status(400).json({ error: "Veryumauth uses one Discord bot only" });
   }
@@ -3261,8 +3266,8 @@ app.post("/api/select-bot", async (req, res) => {
 app.post("/api/preferences/locale", async (req, res) => {
   const user = req.session && req.session.user;
   if (!user) return res.status(401).json({ error: "Not logged in" });
-  const language = String(req.body?.language || "").toLowerCase();
-  const country = String(req.body?.country || "").toUpperCase();
+  const language = safeText(req.body?.language || "").toLowerCase();
+  const country = safeText(req.body?.country || "").toUpperCase();
   if (!isSupportedUiLanguage(language)) return res.status(400).json({ error: "Choose a supported language." });
   if (!Object.prototype.hasOwnProperty.call(COUNTRY_CURRENCIES, country)) return res.status(400).json({ error: "Choose a valid country." });
   try {
@@ -3345,7 +3350,7 @@ app.get("/api/appearance/guilds", requireAuth, async (req, res) => {
 });
 
 app.get("/api/appearance/image/:guildId", (req, res) => {
-  const guildId = String(req.params.guildId || "");
+  const guildId = safeText(req.params.guildId || "");
   if (!/^\d{17,20}$/.test(guildId)) return res.status(404).end();
   const appearance = readBotConfig()[guildId]?.appearance || {};
   if (!appearance.avatarImageBase64 || !appearance.avatarImageMime) return res.status(404).end();
@@ -3356,7 +3361,7 @@ app.get("/api/appearance/image/:guildId", (req, res) => {
 });
 
 app.get("/api/appearance/:guildId", requireAuth, async (req, res) => {
-  const guildId = String(req.params.guildId || "");
+  const guildId = safeText(req.params.guildId || "");
   if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server ID." });
   const guilds = await loadAppearanceGuilds(req, res);
   if (!guilds) return;
@@ -3469,7 +3474,7 @@ async function applyGuildFunctionPanelColor(guildId, guildConfig, color) {
 }
 
 app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
-  const guildId = String(req.params.guildId || "");
+  const guildId = safeText(req.params.guildId || "");
   if (!/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: "Invalid server ID." });
   const guilds = await loadAppearanceGuilds(req, res);
   if (!guilds) return;
@@ -3479,8 +3484,8 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   const all = readBotConfig();
   const guildConfig = all[guildId] && typeof all[guildId] === "object" ? all[guildId] : {};
   const previous = guildConfig.appearance && typeof guildConfig.appearance === "object" ? guildConfig.appearance : {};
-  const name = String(req.body?.name || "").trim();
-  const avatarUrl = String(req.body?.avatarUrl || "").trim();
+  const name = safeText(req.body?.name || "").trim();
+  const avatarUrl = safeText(req.body?.avatarUrl || "").trim();
   if (!name || name.length > 32) return res.status(400).json({ error: "El apodo del bot debe tener entre 1 y 32 caracteres." });
   if (avatarUrl) {
     if (avatarUrl.length > 1000) return res.status(400).json({ error: "Avatar URL is too long." });
@@ -3493,20 +3498,20 @@ app.put("/api/appearance/:guildId", requireAuth, async (req, res) => {
   }
 
   const premium = isPremium(req.session.user.id);
-  const description = String(req.body?.description || "").trim();
+  const description = safeText(req.body?.description || "").trim();
   if (description.length > 190) return res.status(400).json({ error: "La bio del bot debe tener 190 caracteres o menos." });
 
   let panelColor = Number(previous.panelColor);
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "panelColor")) {
     if (!premium) return res.status(403).json({ error: "Premium or Premium Plus is required to customize the panel embed color." });
-    const rawColor = String(req.body.panelColor || "").replace(/^#/, "");
+    const rawColor = safeText(req.body.panelColor || "").replace(/^#/, "");
     if (!/^[a-f0-9]{6}$/i.test(rawColor)) return res.status(400).json({ error: "Choose a valid six-digit hex color." });
     panelColor = parseInt(rawColor, 16);
   }
 
   let uploadedImage = null;
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "avatarImage")) {
-    const dataUrl = String(req.body.avatarImage || "");
+    const dataUrl = safeText(req.body.avatarImage || "");
     const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+=*)$/);
     if (!match) return res.status(400).json({ error: "Upload a PNG, JPG, WebP, or GIF image." });
     const imageBuffer = Buffer.from(match[2], "base64");
@@ -3647,7 +3652,7 @@ app.post("/api/auth/luau/check", requireAuth, async (req, res) => {
 
 app.post("/api/auth/assistant", requireAuth, async (req, res) => {
   const source = req.body?.source;
-  const question = String(req.body?.question || "").trim();
+  const question = safeText(req.body?.question || "").trim();
   if (typeof source !== "string") return res.status(400).json({ error: "Source code is required." });
   if (source.length > 40000) return res.status(413).json({ error: "AI analysis is limited to 40,000 characters of source code." });
   if (question.length > 2000) return res.status(413).json({ error: "The question is too long." });
@@ -3664,7 +3669,7 @@ app.post("/api/auth/assistant", requireAuth, async (req, res) => {
   const configuredBase = String(process.env.OPENAI_API_BASE || process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const endpoint = configuredBase.endsWith("/chat/completions") ? configuredBase : configuredBase + "/chat/completions";
   const model = process.env.VERYUMAUTH_AUTH_AI_MODEL || process.env.KYPERUM_AUTH_AI_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini";
-  const diagnostics = String(req.body?.diagnostics || "").slice(0, 3000);
+  const diagnostics = safeText(req.body?.diagnostics || "").slice(0, 3000);
   const prompt = question || "Analyze this Luau source for syntax and logic issues. Explain the most important issue and provide a corrected, ready-to-use version in a fenced ```lua code block when a correction is appropriate.";
   try {
     const response = await fetch(endpoint, {
@@ -3747,7 +3752,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
   if (!source || typeof source !== "string") return res.status(400).json({ error: "Lua source is required" });
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
-  const accessMode = String(req.body.accessMode || "private").trim().toLowerCase();
+  const accessMode = safeText(req.body.accessMode || "private").trim().toLowerCase();
   if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
   const obfMode = normalizeScriptObfMode(req.body.obfMode || req.body.obfuscator);
   const webhookUrl = normalizeDiscordWebhookUrl(req.body.webhookUrl);
@@ -3755,7 +3760,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   let hwidResetNever = false;
   let hwidResetCooldownMs = null;
   if (req.body.hwidReset !== undefined) {
-    const resetValue = String(req.body.hwidReset).trim().toLowerCase();
+    const resetValue = safeText(req.body.hwidReset).trim().toLowerCase();
     if (resetValue === "never") {
       hwidResetNever = true;
     } else {
@@ -3837,7 +3842,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
 
   if (req.body.accessMode !== undefined) {
-    const accessMode = String(req.body.accessMode).trim().toLowerCase();
+    const accessMode = safeText(req.body.accessMode).trim().toLowerCase();
     if (!["free", "private"].includes(accessMode)) return res.status(400).json({ error: "Access mode must be Free or Private." });
     script.accessMode = accessMode;
   } else if (!script.accessMode) {
@@ -3850,7 +3855,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     script.obfMode = getScriptObfMode(script);
   }
 
-  const webhookAction = String(req.body.webhookAction || "keep");
+  const webhookAction = safeText(req.body.webhookAction || "keep");
   let nextWebhook = "";
   if (webhookAction === "set") {
     nextWebhook = normalizeDiscordWebhookUrl(req.body.webhookUrl);
@@ -4010,8 +4015,8 @@ app.get("/api/panels/count", requireInternalSecret, (req, res) => {
   const ultra = isUltra(ownerId);
   const max = panelLimitFor(ownerId);
   // Optional: guildId + scriptId — replacing panel for the SAME script is free
-  const guildId = req.query.guildId ? String(req.query.guildId) : null;
-  const scriptId = req.query.scriptId ? String(req.query.scriptId) : null;
+  const guildId = req.query.guildId ? safeText(req.query.guildId) : null;
+  const scriptId = req.query.scriptId ? safeText(req.query.scriptId) : null;
   let replacing = false;
   if (guildId && botConfig[guildId] && scriptId) {
     const g = botConfig[guildId];
@@ -4056,7 +4061,7 @@ app.post("/api/premium/set", requireInternalSecret, (req, res) => {
     writePremium(p);
     return res.json({ success: true, removed: true });
   }
-  const plan = String(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const plan = safeText(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
   p[String(userId)] = {
     plan,
     expiry: expiry || null,
@@ -4084,7 +4089,7 @@ app.get("/api/premium/info", (req, res) => {
 
 app.post("/api/premiumkey/create", requireInternalSecret, (req, res) => {
   const { durationMs, amount, createdBy } = req.body;
-  const plan = String(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const plan = safeText(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
   const isLifetime = durationMs === null || durationMs === undefined;
   if (!isLifetime && (typeof durationMs !== "number" || durationMs < 60 * 1000)) {
     return res.status(400).json({ error: "durationMs must be null (lifetime) or a number >= 60000" });
@@ -4193,7 +4198,7 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
 // ==================== HWID COOLDOWN API ====================
 
 app.get("/api/cooldown/:scriptId", requireInternalSecret, (req, res) => {
-  const script = readDB().find((item) => String(item.id) === String(req.params.scriptId));
+  const script = readDB().find((item) => String(item.id) === safeText(req.params.scriptId));
   if (script?.hwidResetNever === true) return res.json({ disabled: true, cooldownMs: null, default: false });
   const cooldowns = readCooldowns();
   const entry = cooldowns[req.params.scriptId] || {};
@@ -4451,8 +4456,8 @@ app.post("/api/cookiegame/grant", requireInternalSecret, async (req, res) => {
 });
 
 app.get("/api/cookiegame/access", requireInternalSecret, (req, res) => {
-  const token = String(req.query.token || "");
-  const userId = String(req.query.userId || "");
+  const token = safeText(req.query.token || "");
+  const userId = safeText(req.query.userId || "");
   const entry = readBotConfig().cookieAccess?.[token];
   if (!entry || String(entry.userId) !== userId) return res.json({ valid: false });
   if (entry.expiry && new Date(entry.expiry) <= new Date()) return res.json({ valid: false });
@@ -4506,7 +4511,7 @@ return`;
   const accept = (req.headers.accept || "").toLowerCase();
   const hasKey = typeof req.query.key === "string";
   const hasCookie = typeof req.query.cookie === "string";
-  const cookieToken = hasCookie ? String(req.query.cookie) : "";
+  const cookieToken = hasCookie ? safeText(req.query.cookie) : "";
   const hasUid = typeof req.query.uid === "string";
   const isChunkReq = typeof req.query.chunk === "string";
   const isKnownExecutor = userAgent.includes("roblox") || userAgent.includes("lua")
@@ -4671,7 +4676,7 @@ ${sourceCode}`;
     if (isPack && Number.isFinite(partNum)) {
       const auth = validateKey(providedKey);
       if (!auth.ok) return sendLua(kickPlayer(auth.reason));
-      const kh = String(req.query.kh || "");
+      const kh = safeText(req.query.kh || "");
       const seed = parseInt(req.query.seed, 10) >>> 0;
       const psz = Math.min(Math.max(parseInt(req.query.psz, 10) || 96 * 1024, 16 * 1024), 200 * 1024);
       if (!/^[a-f0-9]{64}$/i.test(kh)) return sendLua(kickPlayer("Bad Pack Key"));
@@ -4780,7 +4785,7 @@ function storeFileFor(name) {
 }
 
 app.get("/api/internal/store/:name", requireInternalSecret, (req, res) => {
-  const name = String(req.params.name || "");
+  const name = safeText(req.params.name || "");
   if (!INTERNAL_STORE_NAMES.has(name)) return res.status(400).json({ error: "Unknown store" });
   const file = storeFileFor(name);
   const fallback = STORE_DEFAULTS[name];
@@ -4789,7 +4794,7 @@ app.get("/api/internal/store/:name", requireInternalSecret, (req, res) => {
 });
 
 app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) => {
-  const name = String(req.params.name || "");
+  const name = safeText(req.params.name || "");
   if (!INTERNAL_STORE_NAMES.has(name)) return res.status(400).json({ error: "Unknown store" });
   if (req.body == null || req.body.data === undefined) {
     return res.status(400).json({ error: "Body must be { data: ... }" });
@@ -4810,7 +4815,7 @@ app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) =>
 
 // Convenience: list keys for a script (debug / bot)
 app.get("/api/keys/internal", requireInternalSecret, (req, res) => {
-  const scriptId = req.query.scriptId ? String(req.query.scriptId) : null;
+  const scriptId = req.query.scriptId ? safeText(req.query.scriptId) : null;
   let keys = readKeys();
   if (scriptId) keys = keys.filter(k => String(k.scriptId) === scriptId);
   res.json(keys);
@@ -4948,13 +4953,13 @@ async function sendDiscordUserEmbed(userId, embed) {
 }
 
 app.post("/api/admin/ban", isAdmin, async (req, res) => {
-  const userId = String(req.body.userId || "").trim();
+  const userId = safeText(req.body.userId || "").trim();
   if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
   if (userId === String(ADMIN_USER_ID)) return res.status(400).json({ error: "No puedes banear al owner principal" });
   const durationMs = parseAdminDuration(req.body.duration);
   if (Number.isNaN(durationMs) || (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 60000))) return res.status(400).json({ error: "Duración inválida. Usa 10m, 2h, 7d, 1mo, 1y o permanente" });
   const bans = readBans().filter(b => String(b.userId) !== userId);
-  const ban = { userId, reason: String(req.body.reason || "No reason provided").slice(0, 500), createdAt: new Date().toISOString(), createdBy: ADMIN_USER_ID, expiresAt: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString() };
+  const ban = { userId, reason: safeText(req.body.reason || "No reason provided").slice(0, 500), createdAt: new Date().toISOString(), createdBy: ADMIN_USER_ID, expiresAt: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString() };
   bans.push(ban); await writeBans(bans);
   const premium = readPremium(); if (premium[userId]) { delete premium[userId]; await writePremium(premium); }
   const affectedKeys = readKeys().filter(k => String(k.userId) === userId).length;
@@ -4963,7 +4968,7 @@ app.post("/api/admin/ban", isAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/unban", isAdmin, async (req, res) => {
-  const userId = String(req.body.userId || "").trim();
+  const userId = safeText(req.body.userId || "").trim();
   if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
   const bans = readBans(); const existed = bans.some(b => String(b.userId) === userId); await writeBans(bans.filter(b => String(b.userId) !== userId));
   const dm = await sendDiscordUserEmbed(userId, { title: "✅ Your Veryumauth ban has been removed", description: "Your access to Veryumauth has been **restored**.", color: 0x39E879, timestamp: new Date().toISOString(), footer: { text: "Veryumauth" } });
@@ -4971,7 +4976,7 @@ app.post("/api/admin/unban", isAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/logs/message", isAdmin, async (req, res) => {
-  const message = String(req.body.message || "").trim();
+  const message = safeText(req.body.message || "").trim();
   if (!message) return res.status(400).json({ error: "Mensaje requerido" });
   if (message.length > 2000) return res.status(400).json({ error: "El mensaje no puede superar 2000 caracteres" });
   const targets = new Set();
@@ -5002,7 +5007,7 @@ app.get("/api/admin/users", isAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/premiumkeys/create", isAdmin, (req, res) => {
-  const plan = String(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const plan = safeText(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
   const durationMs = parseAdminDuration(req.body.duration);
   if (Number.isNaN(durationMs) || (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 60000))) {
     return res.status(400).json({ error: "Duración inválida. Usa lifetime, 30d, 12h, etc." });
@@ -5041,7 +5046,7 @@ function rebuildKeyAccessAfterRevoke(userId, revokedKey) {
 }
 
 app.delete("/api/admin/premiumkeys/:key", isAdmin, (req, res) => {
-  const raw = String(req.params.key || "").toUpperCase();
+  const raw = safeText(req.params.key || "").toUpperCase();
   const keys = readPremiumKeys();
   const entry = keys.find((item) => item.key === raw);
   if (!entry) return res.status(404).json({ error: "Key no encontrada" });
@@ -5052,7 +5057,7 @@ app.delete("/api/admin/premiumkeys/:key", isAdmin, (req, res) => {
 });
 
 app.post("/api/admin/custom/grant", isAdmin, (req, res) => {
-  const userId = String(req.body.userId || "").trim();
+  const userId = safeText(req.body.userId || "").trim();
   if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
   const scripts = Number(req.body.scripts), obf = Number(req.body.obf), panels = Number(req.body.panels);
   if (![scripts, obf, panels].every(n => Number.isInteger(n) && n >= 1 && n <= 999999)) return res.status(400).json({ error: "Los límites deben ser enteros entre 1 y 999999" });
@@ -5064,19 +5069,19 @@ app.post("/api/admin/custom/grant", isAdmin, (req, res) => {
 });
 
 app.post("/api/admin/access/grant", isAdmin, (req, res) => {
-  const userId = String(req.body.userId || "").trim();
+  const userId = safeText(req.body.userId || "").trim();
   if (!/^\d{5,30}$/.test(userId)) return res.status(400).json({ error: "ID de Discord inválido" });
   const durationMs = parseAdminDuration(req.body.duration);
   if (Number.isNaN(durationMs) || (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 60000))) return res.status(400).json({ error: "Duración inválida" });
   const p = readPremium();
-  const plan = String(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const plan = safeText(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
   p[userId] = { plan, expiry: durationMs === null ? null : new Date(Date.now() + durationMs).toISOString(), since: p[userId]?.since || new Date().toISOString(), updatedAt: new Date().toISOString(), via: "admin", grantedBy: ADMIN_USER_ID };
   writePremium(p);
   res.json({ success: true, userId, plan, expiry: p[userId].expiry });
 });
 
 app.post("/api/admin/access/revoke", isAdmin, (req, res) => {
-  const userId = String(req.body.userId || "").trim();
+  const userId = safeText(req.body.userId || "").trim();
   if (!userId) return res.status(400).json({ error: "userId requerido" });
   const p = readPremium();
   const existed = !!p[userId];
@@ -5129,8 +5134,8 @@ app.get("/api/public/statistics", async (req, res) => {
 
 app.post("/api/custom-request", async (req, res) => {
   const scripts = Number(req.body?.scripts), obf = Number(req.body?.obf), panels = Number(req.body?.panels);
-  const payment = String(req.body?.payment || "").trim();
-  const contact = String(req.body?.contact || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ");
+  const payment = safeText(req.body?.payment || "").trim();
+  const contact = safeText(req.body?.contact || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ");
   if (![scripts, obf, panels].every(n => Number.isInteger(n) && n >= 1 && n <= 999999)) return res.status(400).json({ error: "Los límites deben ser números enteros entre 1 y 999999." });
   if (!["Brainrot", "Tranferencia", "otro"].includes(payment)) return res.status(400).json({ error: "Método de pago no válido." });
   if (contact.length < 2 || contact.length > 120) return res.status(400).json({ error: "Indica un contacto de Discord válido." });
@@ -5150,8 +5155,8 @@ app.post("/api/custom-request", async (req, res) => {
 });
 
 app.post("/api/suggestions", async (req, res) => {
-  const topic = String(req.body?.topic || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80);
-  const message = String(req.body?.message || "").trim();
+  const topic = safeText(req.body?.topic || "").trim().replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80);
+  const message = safeText(req.body?.message || "").trim();
   if (req.body?.website) return res.json({ ok: true });
   if (!topic || message.length < 10 || message.length > 1200) {
     return res.status(400).json({ error: "Escribe un tema y una sugerencia de 10 a 1200 caracteres." });
@@ -6660,5 +6665,14 @@ async function shutdown(signal) {
 }
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+
+// Last-resort availability guard: malformed requests or rejected async work
+// must be logged without taking the public web process down.
+process.on("uncaughtException", (error) => {
+  console.error("❌ Uncaught exception (process kept alive):", error?.stack || error);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("❌ Unhandled rejection (process kept alive):", reason?.stack || reason);
+});
 
 startServer();
