@@ -1907,7 +1907,9 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 function normalizeWebThemeColor(value) {
-  const color = String(value || "#B7FF47").trim().toUpperCase();
+  // Never coerce arbitrary objects: String(Object.create(null)) throws and can
+  // terminate the request process when a malformed theme is submitted.
+  const color = typeof value === "string" ? value.trim().toUpperCase() : "#B7FF47";
   return /^#[0-9A-F]{6}$/.test(color) ? color : "#B7FF47";
 }
 function themeCssFor(color) {
@@ -3280,11 +3282,12 @@ app.post("/api/preferences/locale", async (req, res) => {
 app.post("/api/preferences/theme", async (req, res) => {
   const user = req.session && req.session.user;
   if (!user) return res.status(401).json({ error: "Not logged in" });
-  const color = normalizeWebThemeColor(req.body?.color);
-  if (!/^#[0-9A-F]{6}$/.test(String(req.body?.color || "").trim().toUpperCase())) {
+  const rawColor = req.body?.color;
+  if (typeof rawColor !== "string" || !/^#[0-9A-F]{6}$/.test(rawColor.trim().toUpperCase())) {
     return res.status(400).json({ error: "Choose a valid six-digit HEX color." });
   }
   try {
+    const color = normalizeWebThemeColor(rawColor);
     await pool.query(`UPDATE users SET web_theme_color = $2, updated_at = NOW() WHERE discord_id = $1`, [String(user.id), color]);
     user.webThemeColor = color;
     return res.json({ ok: true, color });
@@ -3707,22 +3710,7 @@ app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
 });
 
 // Admin can view original source from any user
-app.get("/api/scripts/:id/source/admin", (req, res) => {
-  const sessionAdmin = req.session && isOwnerUser(req.session.user);
-  const headerAdmin = (() => {
-    const provided = req.headers["x-requester-id"];
-    const secret = req.headers["x-api-secret"];
-    if (String(provided) !== ADMIN_USER_ID) return false;
-    if (!secret) return false;
-    const a = Buffer.from(String(secret));
-    const b = Buffer.from(API_SECRET);
-    if (a.length !== b.length) return false;
-    try { return crypto.timingSafeEqual(a, b); } catch { return false; }
-  })();
-
-  if (!sessionAdmin && !headerAdmin) {
-    return res.status(403).json({ error: "Forbidden — admin only" });
-  }
+app.get("/api/scripts/:id/source/admin", isAdmin, (req, res) => {
 
   const db = readDB();
   const script = db.find((s) => s.id === req.params.id);
@@ -3742,21 +3730,7 @@ app.get("/api/scripts/:id/source/admin", (req, res) => {
 });
 
 // Admin download source as .lua file
-app.get("/api/scripts/:id/source/admin/download", (req, res) => {
-  const sessionAdmin = req.session && isOwnerUser(req.session.user);
-  const headerAdmin = (() => {
-    const provided = req.headers["x-requester-id"];
-    const secret = req.headers["x-api-secret"];
-    if (String(provided) !== ADMIN_USER_ID) return false;
-    if (!secret) return false;
-    const a = Buffer.from(String(secret));
-    const b = Buffer.from(API_SECRET);
-    if (a.length !== b.length) return false;
-    try { return crypto.timingSafeEqual(a, b); } catch { return false; }
-  })();
-  if (!sessionAdmin && !headerAdmin) {
-    return res.status(403).json({ error: "Forbidden — admin only" });
-  }
+app.get("/api/scripts/:id/source/admin/download", isAdmin, (req, res) => {
   const db = readDB();
   const script = db.find((s) => s.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
