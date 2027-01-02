@@ -4685,7 +4685,9 @@ ${sourceCode}`;
     // The next obfuscator will be integrated here. Until then, the source stays
     // protected at rest and is delivered through the encrypted secure loader.
     const plainSource = rawSource;
-    const providedKey = (req.query.key || "").toLowerCase().trim();
+    // Express puede entregar un array cuando el parámetro key se repite.
+    // Solo se acepta una cadena para evitar que una petición malformada derribe la ruta.
+    const providedKey = typeof req.query.key === "string" ? req.query.key.toLowerCase().trim() : "";
 
     // ----- Pack part download (multi-instance safe) -----
     // Multipart requests slice the same deterministic obfuscated payload used by
