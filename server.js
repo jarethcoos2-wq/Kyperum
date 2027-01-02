@@ -6624,12 +6624,24 @@ async function clearDiscount(){try{await adminFetch('/api/admin/discount',{metho
   res.send(page({ req, title: "Veryumauth — Secret Admin", active: "admin", body, script }));
 });
 
+// Keep route failures from becoming opaque platform 502 responses.
+// Express catches synchronous route errors here and the process remains available.
+app.use((err, req, res, next) => {
+  console.error(`❌ Request failed ${req.method} ${req.originalUrl}:`, err?.stack || err);
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith("/api/") || req.path.startsWith("/loader")) {
+    return res.status(500).json({ error: "Internal server error" });
+  }
+  return res.status(500).send("Internal server error");
+});
+
 // ==================== HEALTH CHECK ====================
 app.get("/health", (req, res) => {
   res.status(200).json({
     status: "ok",
     uptime: process.uptime(),
     databaseReady: !!databaseReady,
+    build: process.env.RAILWAY_GIT_COMMIT_SHA || process.env.SOURCE_VERSION || "local",
   });
 });
 
